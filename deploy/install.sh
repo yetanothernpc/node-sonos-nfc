@@ -206,6 +206,18 @@ install_controls() {
   fi
   as_user "$APP_DIR/.venv/bin/pip" install --quiet --disable-pip-version-check --no-deps \
     -r "$APP_DIR/controls/requirements.txt"
+
+  # Holding previous + next restarts the Pi: allow this user exactly that command. Checked
+  # with visudo first, as a broken sudoers file can lock everyone out of sudo.
+  local rule
+  rule=/tmp/jukebox-sudoers.$$
+  sed "s|@USER@|$JUKEBOX_USER|g" "$APP_DIR/deploy/system/sudoers-reboot" >"$rule"
+  if [[ -x /usr/bin/systemctl ]] && visudo -cqf "$rule"; then
+    install -m 0440 "$rule" /etc/sudoers.d/jukebox-reboot
+  else
+    warn "Couldn't allow restarting from the buttons"
+  fi
+  rm -f "$rule"
 }
 
 install_screen() {

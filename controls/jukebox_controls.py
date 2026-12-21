@@ -17,6 +17,8 @@ Built to run unattended under systemd:
     controls feel stuck, and turns of the knob made while a request is in flight are added up
     and sent as one change
   * systemd's watchdog is pinged from the main loop, so a hang gets the service restarted
+
+Holding the previous and next buttons together for 6 seconds restarts the Pi.
 """
 
 import collections
@@ -26,6 +28,7 @@ import logging
 import os
 import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -67,6 +70,9 @@ DEFAULT_CONTROLS = {
     # SparkFun Qwiic Button LED brightness (0-255) when idle and briefly when pressed
     "led_idle": 0,
     "led_flash": 255,
+    # Hold all of these buttons (by action) this long to restart the Pi; 0 turns it off
+    "reboot_buttons": ["previous", "next"],
+    "reboot_hold_s": 6,
     # Exit (so systemd starts afresh) if no device has answered for this long
     "give_up_after_s": 600,
 }
@@ -525,6 +531,14 @@ class SeesawButton(Device):
         self._seesaw.pin_mode(self.pin, self._seesaw.INPUT_PULLUP)
         self._edge = Edge()
 
+    @property
+    def pressed(self):
+        return self.online and self._edge.pressed
+
+    def set_indicator(self, on):
+        if self.online and self.led_pin is not None:
+            self._seesaw.analog_write(self.led_pin, 255 if on else 0)
+
     def _poll(self, dispatcher, now):
         pressed = not self._seesaw.digital_read(self.pin)
         if self.led_pin is not None and pressed != self._edge.pressed:
@@ -579,6 +593,14 @@ class SparkFunButton(Device):
         self._set_led(self.led_idle)
         self._was_pressed = False
         self._fired = False
+
+    @property
+    def pressed(self):
+        return self.online and self._was_pressed
+
+    def set_indicator(self, on):
+        if self.online:
+            self._set_led((self.led_flash or 255) if on else self.led_idle)
 
     def _set_led(self, brightness):
         if brightness:
@@ -656,6 +678,98 @@ def build_devices(controls):
     return devices
 
 
+def reboot_pi():
+    """Clean restart of the Pi. The installer lets this user run exactly this through sudo."""
+    try:
+        result = subprocess.run(["sudo", "-n", "/usr/bin/systemctl", "reboot"],
+                                capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as err:
+        LOG.error("Couldn't restart the Pi: %s", err)
+        return False
+    if result.returncode != 0:
+        LOG.error("Couldn't restart the Pi: %s", (result.stderr or result.stdout).strip())
+        return False
+    return True
+
+
+class HoldToReboot:
+    """Restart the Pi when all the given buttons are held down together for `hold_s`.
+
+    Their LEDs blink while they're held, as a warning; letting go of any of them cancels. Each
+    button must have been seen released since the service started (or since the last attempt),
+    so a stuck or shorted button can't restart the Pi over and over at every boot."""
+
+    BLINK_S = 0.25
+
+    def __init__(self, buttons, hold_s, reboot=reboot_pi):
+        self.buttons = buttons
+        self.hold_s = hold_s
+        self.reboot = reboot
+        self._released = {id(b): False for b in buttons}
+        self._held_since = None
+        self._blink = None
+
+    def update(self, now):
+        """Returns True while the buttons are being held (keeps the polling quick)."""
+        pressed = [button.pressed for button in self.buttons]
+        for button, down in zip(self.buttons, pressed):
+            if not down:
+                self._released[id(button)] = True
+
+        if not (all(pressed) and all(self._released.values())):
+            if self._held_since is not None:
+                LOG.info("Restart cancelled")
+                self._held_since = None
+                self._indicate(False)
+            return False
+
+        if self._held_since is None:
+            self._held_since = now
+            LOG.warning("Keep holding for %gs to restart the jukebox", self.hold_s)
+        held = now - self._held_since
+        if held >= self.hold_s:
+            LOG.warning("Restarting the Pi: buttons held for %gs", self.hold_s)
+            self._indicate(True)
+            # Whatever happens, the buttons must be let go before this can happen again
+            self._released = {key: False for key in self._released}
+            self._held_since = None
+            if not self.reboot():
+                self._indicate(False)
+            return True
+        self._indicate(int(held / self.BLINK_S) % 2 == 0)
+        return True
+
+    def _indicate(self, on):
+        if on == self._blink:
+            return
+        self._blink = on
+        for button in self.buttons:
+            try:
+                button.set_indicator(on)
+            except Exception:  # pylint: disable=broad-except
+                pass  # the LED is only a courtesy
+
+    @classmethod
+    def from_settings(cls, devices, controls, reboot=reboot_pi):
+        hold_s = float(controls.get("reboot_hold_s") or 0)
+        actions = list(controls.get("reboot_buttons") or [])
+        if hold_s <= 0 or not actions:
+            return None
+        buttons = []
+        for action in actions:
+            matches = [d for d in devices
+                       if isinstance(d, (SparkFunButton, SeesawButton)) and d.action == action]
+            if not matches:
+                LOG.warning("No %r button, so holding buttons won't restart the Pi", action)
+                return None
+            buttons.append(matches[0])
+        if len(buttons) < 2:
+            LOG.warning("Restarting needs at least two buttons held together: turned off")
+            return None
+        LOG.info("Hold %s together for %gs to restart the Pi", " and ".join(actions), hold_s)
+        return cls(buttons, hold_s, reboot)
+
+
 # --------------------------------------------------------------------------------------------
 # Main loop
 
@@ -664,8 +778,10 @@ class Controller:
     REDETECT_AFTER_S = 30
     WATCHDOG_EVERY_S = 5
 
-    def __init__(self, devices, dispatcher, controls, bus_finder=find_bus, clock=time.monotonic):
+    def __init__(self, devices, dispatcher, controls, bus_finder=find_bus, clock=time.monotonic,
+                 hold_to_reboot=None):
         self.devices = devices
+        self.hold_to_reboot = hold_to_reboot
         self.dispatcher = dispatcher
         self.controls = controls
         self.bus_finder = bus_finder
@@ -709,6 +825,8 @@ class Controller:
             for device in self.devices:
                 if device.poll(self.bus, self.dispatcher, now):
                     active = True
+            if self.hold_to_reboot and self.hold_to_reboot.update(now):
+                active = True
 
         online = [d.name for d in self.devices if d.online]
         if online:
@@ -786,7 +904,8 @@ def main(argv=None):
     worker = threading.Thread(target=dispatcher.run, name="sonos", daemon=True)
     worker.start()
 
-    controller = Controller(devices, dispatcher, controls)
+    controller = Controller(devices, dispatcher, controls,
+                            hold_to_reboot=HoldToReboot.from_settings(devices, controls))
 
     def stop(signum, _frame):
         LOG.info("Received signal %d, exiting", signum)

@@ -94,7 +94,8 @@ After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-co
       { "type": "sparkfun", "address": "0x6F", "action": "previous" },
       { "type": "sparkfun", "address": "0x6E", "action": "next" }
     ],
-    "max_volume": 100
+    "max_volume": 100,
+    "reboot_hold_s": 6
   }
 }
 ```
@@ -129,11 +130,17 @@ Controls:
 - Actions: `next`, `previous`, `playpause`, `play`, `pause`, `mute`, `volume_up`,
   `volume_down`, or any Sonos HTTP API instruction such as `favorite/Bedtime`
 - `max_volume`: the knob won't turn the volume above this
+- `reboot_hold_s` (default 6): hold the previous and next buttons together this long to restart
+  the Pi; their LEDs blink while you hold, and letting go cancels. 0 turns it off.
+  `reboot_buttons` (default `["previous", "next"]`) picks the buttons by their action.
 - `led_idle`, `led_flash` (0-255): SparkFun button LED brightness when idle and when pressed
 - `poll_interval_ms` (40) and `active_poll_interval_ms` (10): how often the devices are read,
   idle and just after use
 
 ## Day to day
+
+To restart the Pi from the jukebox itself, hold the previous and next buttons together for 6
+seconds. (Pressing them also skips a track each way first: buttons act the moment they go down.)
 
 ```bash
 systemctl status 'jukebox-*' sonos-http-api        # is everything running?
@@ -161,6 +168,7 @@ installer again to keep your desktop instead.
 
 | Problem                                                                       | What happens                                                                                                               |
 | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Something is wrong and you're not at a computer                               | Hold previous and next together for 6 seconds: the Pi restarts cleanly                                                     |
 | Any service crashes                                                           | systemd restarts it after a few seconds, backing off to once a minute, forever                                             |
 | The NFC program or controls hang                                              | They ping systemd's watchdog; when the pings stop, systemd restarts them                                                   |
 | A service leaks memory                                                        | Each has a memory limit; past it, it is restarted instead of starving the Pi                                               |

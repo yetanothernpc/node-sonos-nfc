@@ -173,6 +173,114 @@ class SparkFunButtonTest(unittest.TestCase):
         self.assertEqual(self.button._retry_at, 7)  # pylint: disable=protected-access
 
 
+class HoldToRebootTest(unittest.TestCase):
+    def setUp(self):
+        self.hw = {"previous": FakeQwiicButton(), "next": FakeQwiicButton()}
+        self.buttons = [
+            jc.SparkFunButton(0x6F, "previous", button_factory=lambda b, a: self.hw["previous"]),
+            jc.SparkFunButton(0x6E, "next", button_factory=lambda b, a: self.hw["next"]),
+        ]
+        self.reboots = []
+        self.reboot_result = True
+        self.combo = jc.HoldToReboot.from_settings(
+            self.buttons, jc.DEFAULT_CONTROLS, reboot=self.reboot)
+        self.d = mock.Mock()
+        self.now = 0
+        self.run_for(0.1)  # both connect, released
+
+    def reboot(self):
+        self.reboots.append(self.now)
+        return self.reboot_result
+
+    def hold(self, *names):
+        for name, hw in self.hw.items():
+            hw.status = jc.SparkFunButton.PRESSED if name in names else 0
+
+    def run_for(self, seconds, step=0.05):
+        end = self.now + seconds
+        while self.now < end:
+            self.now = round(self.now + step, 3)
+            for button in self.buttons:
+                button.poll(1, self.d, self.now)
+            self.combo.update(self.now)
+
+    def test_holding_both_for_six_seconds_restarts(self):
+        self.hold("previous", "next")
+        self.run_for(5.9)
+        self.assertEqual(self.reboots, [])
+        self.run_for(0.2)
+        self.assertEqual(len(self.reboots), 1)
+        self.run_for(10)  # still held: only once
+        self.assertEqual(len(self.reboots), 1)
+
+    def test_leds_blink_while_held(self):
+        self.hold("previous", "next")
+        seen = set()
+        for _ in range(20):
+            self.run_for(0.1)
+            seen.add(self.hw["next"].led)
+        self.assertEqual(seen, {0, 255})
+        self.hold()
+        self.run_for(0.5)
+        self.assertEqual(self.hw["next"].led, 0)
+
+    def test_letting_go_early_cancels(self):
+        self.hold("previous", "next")
+        self.run_for(4)
+        self.hold("next")
+        self.run_for(0.2)
+        self.hold("previous", "next")
+        self.run_for(4)  # the count starts again
+        self.assertEqual(self.reboots, [])
+
+    def test_one_button_alone_does_nothing(self):
+        self.hold("next")
+        self.run_for(10)
+        self.assertEqual(self.reboots, [])
+
+    def test_a_button_held_since_startup_must_be_released_first(self):
+        for hw in self.hw.values():
+            hw.status = jc.SparkFunButton.PRESSED
+        combo = jc.HoldToReboot(self.buttons, 6, reboot=self.reboot)
+        self.combo = combo
+        self.run_for(10)
+        self.assertEqual(self.reboots, [])  # stuck buttons: no reboot loop
+        self.hold()
+        self.run_for(0.2)
+        self.hold("previous", "next")
+        self.run_for(6.1)
+        self.assertEqual(len(self.reboots), 1)
+
+    def test_after_a_failed_restart_let_go_and_try_again(self):
+        self.reboot_result = False
+        self.hold("previous", "next")
+        self.run_for(10)
+        self.assertEqual(len(self.reboots), 1)
+        self.hold()
+        self.run_for(0.2)
+        self.hold("previous", "next")
+        self.run_for(6.1)
+        self.assertEqual(len(self.reboots), 2)
+
+    def test_settings(self):
+        self.assertIsNone(jc.HoldToReboot.from_settings(
+            self.buttons, jc.merge(jc.DEFAULT_CONTROLS, {"reboot_hold_s": 0})))
+        self.assertIsNone(jc.HoldToReboot.from_settings(self.buttons[:1], jc.DEFAULT_CONTROLS))
+        combo = jc.HoldToReboot.from_settings(
+            self.buttons, jc.merge(jc.DEFAULT_CONTROLS, {"reboot_hold_s": 3}))
+        self.assertEqual(combo.hold_s, 3)
+
+    def test_reboot_command(self):
+        with mock.patch("subprocess.run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            self.assertTrue(jc.reboot_pi())
+        run.assert_called_once()
+        self.assertEqual(run.call_args[0][0], ["sudo", "-n", "/usr/bin/systemctl", "reboot"])
+        with mock.patch("subprocess.run") as run:
+            run.return_value = mock.Mock(returncode=1, stdout="", stderr="not allowed")
+            self.assertFalse(jc.reboot_pi())
+
+
 class FakeSeesaw:
     INPUT_PULLUP = 2
 

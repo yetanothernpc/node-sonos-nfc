@@ -25,7 +25,8 @@
         "action": "next"
       }
     ],
-    "max_volume": 100
+    "max_volume": 100,
+    "reboot_hold_s": 6
   },
   "display": {
     "idle_timeout_s": 300,
