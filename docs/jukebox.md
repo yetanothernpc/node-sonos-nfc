@@ -227,9 +227,22 @@ your home, and nothing in it needs to be.
 
    While cards are being written, nothing plays when a card is put on the reader. That stops
    when you press Stop, when every card is done, or after 15 minutes with nothing happening.
-   A card that already has music on it is never written over unless you press **Write over
-   it** in the web app. Your phone shows the same messages as the screen, with buttons to skip
-   a card or skip its test. "Write again" on a written card puts it back in the queue.
+   A card that already has music on it is never written over unless you ask. Your phone shows
+   the same messages as the screen, with buttons for everything. "Write again" on a written
+   card puts it back in the queue.
+
+   The jukebox's own buttons work too, and the bottom of the screen says what they do:
+
+   | Button     | While writing cards                                                  |
+   | ---------- | -------------------------------------------------------------------- |
+   | Next       | Skip to the next card (or skip the test once a card is written)      |
+   | Previous   | Back to the previous card that still needs writing                   |
+   | Knob press | What the screen offers: write over a card that has music, or move on |
+   | Knob turn  | Volume, as usual                                                     |
+
+   The card maker tells the buttons with a small file, `/run/jukebox/card-writer.json`, which
+   it renews while writing; if the card maker stops, the buttons control Sonos again within a
+   minute.
 
 ### Setting up Spotify
 

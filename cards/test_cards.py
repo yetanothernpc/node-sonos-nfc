@@ -620,6 +620,80 @@ class WriterTest(AppTestCase):
         self.assertFalse((await self.state())["active"])
 
 
+class ButtonsTest(WriterTest):
+    """The jukebox's own buttons while writing: next/back change card, the knob does what the
+    screen offers."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.runtime = tempfile.TemporaryDirectory()
+        self.addCleanup(self.runtime.cleanup)
+        self.session.buttons = writer.ButtonsFile(self.runtime.name, "http://127.0.0.1:1/b")
+        self.claim = os.path.join(self.runtime.name, "card-writer.json")
+
+    async def press(self, button):
+        r = await self.client.post("/api/writer/button", json={"button": button})
+        self.assertEqual(r.status, 200)
+        return await r.json()
+
+    async def test_the_buttons_are_claimed_only_while_writing(self):
+        await self.printed(ALBUM_URI)
+        await self.act("start")
+        with open(self.claim, encoding="utf-8") as f:
+            claim = json.load(f)
+        self.assertEqual(claim["url"], "http://127.0.0.1:1/b")
+        self.assertGreater(claim["until"], __import__("time").time() + 30)
+        await self.act("stop")
+        self.assertFalse(os.path.exists(self.claim))
+
+    async def test_next_and_back_move_between_cards(self):
+        first, second, third = await self.printed(
+            ALBUM_URI, TRACK_URI, "spotify:episode:" + EPISODE_ID)
+        await self.act("start")
+        await self.press("next")  # during the welcome: straight to the first card
+        self.assertEqual((await self.state())["card"]["id"], first["id"])
+        await self.press("next")
+        await self.press("next")
+        self.assertEqual((await self.state())["card"]["id"], third["id"])
+        await self.press("previous")
+        state = await self.state()
+        self.assertEqual(state["card"]["id"], second["id"])
+        self.assertEqual(state["lines"], ["Card 2 of 3"])
+        await self.press("previous")
+        await self.press("previous")  # nothing before the first
+        self.assertEqual((await self.state())["card"]["id"], first["id"])
+        await self.press("playpause")  # nothing to do yet: no change
+        self.assertEqual((await self.state())["step"], "write")
+
+    async def test_back_skips_cards_already_written(self):
+        first, second = await self.printed(ALBUM_URI, TRACK_URI)
+        await self.act("start")
+        await self.settle()
+        await self.write_and_test("uid-1", ALBUM_URI)
+        self.assertEqual((await self.state())["card"]["id"], second["id"])
+        await self.press("previous")
+        self.assertEqual((await self.state())["card"]["id"], second["id"])
+
+    async def test_the_knob_writes_over_and_next_skips_the_test(self):
+        second, = await self.printed(TRACK_URI)
+        await self.act("start")
+        await self.settle()
+        await self.tap("uid-1", ["spotify:track:old"])
+        self.assertEqual((await self.state())["step"], "overwrite")
+        await self.press("playpause")
+        self.assertEqual(await self.tap("uid-1", ["spotify:track:old"]), {"write": TRACK_URI})
+        await self.send(event="written", uid="uid-1", ok=True, texts=[TRACK_URI])
+        await self.press("next")
+        self.assertEqual((await self.state())["step"], "done")
+        await self.press("playpause")  # done: back to the music now
+        self.assertFalse((await self.state())["active"])
+        self.assertEqual(self.maker.store.get(second["id"])["status"], "written")
+
+    async def test_buttons_do_nothing_when_not_writing(self):
+        state = await self.press("next")
+        self.assertFalse(state["active"])
+
+
 class ScreensTest(unittest.TestCase):
     def test_every_screen_draws(self):
         import screens  # pylint: disable=import-outside-toplevel
@@ -628,7 +702,8 @@ class ScreensTest(unittest.TestCase):
         pictures = [
             screens.title_screen("Let's make some cards!", ["5 cards to write"]),
             screens.title_screen("It works!", ["Card #12 is ready"], screens.GOOD, tick=True),
-            screens.card_screen(card, "/nonexistent.jpg", "Hold card to write", ["Card 1 of 5"]),
+            screens.card_screen(card, "/nonexistent.jpg", "Hold card to write", ["Card 1 of 5"],
+                                footer="Back / next button: change card"),
             screens.card_screen({"title": "", "tracks": []}, None, "Written!", ["then test"],
                                 accent=screens.GOOD),
         ]

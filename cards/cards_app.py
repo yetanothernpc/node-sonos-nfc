@@ -65,7 +65,9 @@ class CardMaker:
             "http://127.0.0.1:%d/api/writer/event" % port)
         display = (self.settings.get("display_api") or "").rstrip("/")
         screen = writer.ScreenControl(http, display + "/picture" if display else "")
-        self.writer = writer.WriterSession(self, reader, screen)
+        buttons = writer.ButtonsFile(os.environ.get("JUKEBOX_RUNTIME_DIR"),
+                                     "http://127.0.0.1:%d/api/writer/button" % port)
+        self.writer = writer.WriterSession(self, reader, screen, buttons)
 
     # --- Spotify credentials ---
 
@@ -410,6 +412,15 @@ def make_app(maker):
             await maker.writer.action(str(body.get("action", "")))
         except writer.WriterError as err:
             return error(str(err))
+        return web.json_response(writer_state())
+
+    @routes.post("/api/writer/button")
+    async def writer_button(request):
+        """From the jukebox's buttons (controls/jukebox_controls.py) on this Pi only."""
+        if request.remote not in ("127.0.0.1", "::1") or maker.writer is None:
+            raise web.HTTPForbidden()
+        body = await request.json()
+        await maker.writer.button(str(body.get("button", "")))
         return web.json_response(writer_state())
 
     @routes.post("/api/writer/event")

@@ -203,13 +203,57 @@ class Sonos:
             return body.decode(errors="replace")
 
 
+class CardWriter:
+    """While the card maker is writing cards, the buttons step through the cards instead of
+    controlling Sonos. The card maker says so with a small file in the runtime directory, which
+    it renews while writing: an old one (the card maker stopped) is ignored."""
+
+    BUTTONS = ("next", "previous", "playpause")
+
+    def __init__(self, runtime_dir, timeout=2, clock=time.time):
+        self.path = os.path.join(runtime_dir, "card-writer.json") if runtime_dir else None
+        self.timeout = timeout
+        self.clock = clock
+
+    def url(self):
+        if not self.path:
+            return None
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                info = json.load(f)
+            if float(info["until"]) > self.clock():
+                return str(info["url"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return None
+
+    def press(self, action):
+        """True if the card maker took the press."""
+        if action not in self.BUTTONS:
+            return False
+        url = self.url()
+        if not url:
+            return False
+        request = urllib.request.Request(
+            url, data=json.dumps({"button": action}).encode(), method="POST",
+            headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout):
+                pass
+            LOG.info("Card writing: %s", action)
+        except (urllib.error.URLError, OSError) as err:
+            LOG.warning("Card writing: the card maker didn't take %s (%s)", action, err)
+        return True  # don't skip a track in the middle of writing cards
+
+
 class Dispatcher:
     """Runs Sonos requests on a background thread. Presses are queued (at most a few: mashing a
     button while Sonos is unreachable shouldn't skip ten tracks later); knob turns are added up
     so a fast spin becomes a single volume change."""
 
-    def __init__(self, sonos, volume_step=2, max_volume=100, max_queued=4):
+    def __init__(self, sonos, volume_step=2, max_volume=100, max_queued=4, card_writer=None):
         self.sonos = sonos
+        self.card_writer = card_writer
         self.volume_step = volume_step
         self.max_volume = max_volume
         self._cv = threading.Condition()
@@ -259,7 +303,8 @@ class Dispatcher:
         kind, value = job
         try:
             if kind == "press":
-                self.sonos.get(ACTIONS.get(value) or value)
+                if not (self.card_writer and self.card_writer.press(value)):
+                    self.sonos.get(ACTIONS.get(value) or value)
             else:
                 self.change_volume(value)
         except (urllib.error.URLError, OSError, ValueError) as err:
@@ -953,6 +998,7 @@ def main(argv=None):
         sonos,
         volume_step=int(controls["encoder"].get("volume_step", 2)),
         max_volume=int(controls.get("max_volume", 100)),
+        card_writer=CardWriter(os.environ.get("JUKEBOX_RUNTIME_DIR")),
     )
     worker = threading.Thread(target=dispatcher.run, name="sonos", daemon=True)
     worker.start()

@@ -12,6 +12,8 @@ WorkingDirectory=@APP_DIR@
 ExecStart=/usr/bin/python3 -u @APP_DIR@/cards/cards_app.py
 Environment=JUKEBOX_STATE_DIR=/var/lib/jukebox
 Environment=JUKEBOX_SETTINGS=@APP_DIR@/usersettings.json
+# Where it tells the buttons that cards are being written
+Environment=JUKEBOX_RUNTIME_DIR=/run/jukebox
 StateDirectory=jukebox
 # The Spotify secret and the card list are only for this user
 UMask=0077

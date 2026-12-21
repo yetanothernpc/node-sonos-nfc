@@ -27,6 +27,77 @@ def drain(dispatcher):
         dispatcher.run_once()
 
 
+class CardWriterTest(unittest.TestCase):
+    """While cards are being written, the buttons go to the card maker."""
+
+    def setUp(self):
+        import http.server  # pylint: disable=import-outside-toplevel
+        import threading  # pylint: disable=import-outside-toplevel
+
+        self.received = []
+        received = self.received
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):  # pylint: disable=invalid-name
+                length = int(self.headers["Content-Length"])
+                received.append(json.loads(self.rfile.read(length)))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *_args):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.now = 1000.0
+        self.writer = jc.CardWriter(self.tmp.name, clock=lambda: self.now)
+
+    def writing(self, until):
+        with open(os.path.join(self.tmp.name, "card-writer.json"), "w", encoding="utf-8") as f:
+            json.dump({"url": "http://127.0.0.1:%d/api/writer/button"
+                              % self.server.server_port, "until": until}, f)
+
+    def test_buttons_go_to_the_card_maker_while_writing(self):
+        self.writing(until=1060)
+        sonos = FakeSonos()
+        d = jc.Dispatcher(sonos, card_writer=self.writer)
+        for action in ("next", "previous", "playpause", "mute"):
+            d.press(action)
+        d.turn(2)
+        drain(d)
+        self.assertEqual(self.received, [{"button": "next"}, {"button": "previous"},
+                                         {"button": "playpause"}])
+        self.assertEqual(sonos.calls, ["togglemute", "volume/+4"])  # the rest still works
+
+    def test_back_to_sonos_when_the_card_maker_stops_renewing(self):
+        self.writing(until=990)
+        sonos = FakeSonos()
+        d = jc.Dispatcher(sonos, card_writer=self.writer)
+        d.press("next")
+        drain(d)
+        self.assertEqual(sonos.calls, ["next"])
+        self.assertEqual(self.received, [])
+
+    def test_no_file_or_a_broken_one_means_sonos(self):
+        self.assertIsNone(self.writer.url())
+        with open(os.path.join(self.tmp.name, "card-writer.json"), "w", encoding="utf-8") as f:
+            f.write("{nonsense")
+        self.assertFalse(self.writer.press("next"))
+        self.assertFalse(jc.CardWriter(None).press("next"))
+
+    def test_a_card_maker_that_does_not_answer_still_swallows_the_press(self):
+        self.writing(until=1060)
+        self.server.shutdown()
+        self.server.server_close()
+        writer = jc.CardWriter(self.tmp.name, timeout=0.5, clock=lambda: self.now)
+        self.assertTrue(writer.press("next"))  # not a surprise track skip
+
+
 class DispatcherTest(unittest.TestCase):
     def test_turns_are_added_up_into_one_request(self):
         sonos = FakeSonos()

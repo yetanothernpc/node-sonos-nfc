@@ -147,7 +147,7 @@ def title_screen(heading, lines=(), colour=BACKGROUND, tick=False):
     return _jpeg(image)
 
 
-def card_screen(card, art_path, heading, lines=(), accent=None):
+def card_screen(card, art_path, heading, lines=(), accent=None, footer=""):
     """The card's little picture, then what to do with it."""
     image, draw = _canvas()
     preview = card_preview(card, art_path)
@@ -160,7 +160,9 @@ def card_screen(card, art_path, heading, lines=(), accent=None):
     sub = [w for line in lines for w in wrap(draw, line, small, SIZE - 80, 2)]
     height = len(heading_lines) * (big.size + 8) + (14 + len(sub) * (small.size + 8)
                                                      if sub else 0)
-    y = top + (SIZE - top - height) / 2 - 10
+    y = top + (SIZE - top - 40 - height) / 2 - 6
     y = centred(draw, y, heading_lines, big, TEXT)
     centred(draw, y + 14, sub, small, TEXT if accent else MUTED)
+    if footer:
+        centred(draw, SIZE - 46, [footer], font(24), TEXT if accent else MUTED)
     return _jpeg(image)

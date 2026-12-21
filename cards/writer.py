@@ -12,7 +12,9 @@ it is renewed (HEARTBEAT_S), and so does the picture on the screen.
 """
 
 import asyncio
+import json
 import logging
+import os
 import time
 
 import screens
@@ -26,6 +28,15 @@ HEARTBEAT_S = 20  # renew write mode and the screen this often
 WRITE_MODE_TTL_S = 60
 SCREEN_TTL_S = 90
 IDLE_STOP_S = 15 * 60  # nobody has touched it for this long: stop
+
+# What the jukebox's buttons do, at the bottom of the screen
+FOOTERS = {
+    "write": "Back / next button: change card",
+    "problem": "Back / next button: change card",
+    "overwrite": "Back / next button: change card",
+    "written": "Next button: skip the test",
+    "test": "Next button: skip the test",
+}
 
 
 class WriterError(Exception):
@@ -70,12 +81,42 @@ class ScreenControl:
             pass
 
 
+class ButtonsFile:
+    """Tells the jukebox's buttons (controls/jukebox_controls.py) to come here while writing:
+    a file in the runtime directory, renewed with each heartbeat, so a card maker that stops
+    can't keep the buttons for long."""
+
+    def __init__(self, runtime_dir, url, clock=time.time):
+        self.path = os.path.join(runtime_dir, "card-writer.json") if runtime_dir else None
+        self.url, self.clock = url, clock
+
+    def claim(self, seconds=WRITE_MODE_TTL_S):
+        if not self.path:
+            return
+        try:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"url": self.url, "until": self.clock() + seconds}, f)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, self.path)
+        except OSError as err:
+            LOG.warning("Writing cards: the buttons won't help (%s)", err)
+
+    def release(self):
+        if self.path:
+            try:
+                os.remove(self.path)
+            except OSError:
+                pass
+
+
 class WriterSession:  # pylint: disable=too-many-instance-attributes
     """One session of writing cards. All on the event loop, like the rest of the app."""
 
-    def __init__(self, maker, reader, screen, clock=time.monotonic):
+    def __init__(self, maker, reader, screen, buttons=None, clock=time.monotonic):
         self.maker, self.store = maker, maker.store
         self.reader, self.screen = reader, screen
+        self.buttons = buttons or ButtonsFile(None, None)
         self.clock = clock
         self.active = False
         self.step = "off"
@@ -138,6 +179,7 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
         self.skipped, self.written = set(), 0
         self.active, self.card = True, None
         self.last_activity = self.clock()
+        self.buttons.claim()
         n = len(cards)
         LOG.info("Writing cards: %d to write", n)
         self._set("intro", "Let's make some cards!",
@@ -157,6 +199,7 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
             self._heartbeat.cancel()
         self._heartbeat = None
         self._screen_version += 1  # nothing still on its way may land after this
+        self.buttons.release()
         for action in (self.reader.stop, self.screen.clear):
             try:
                 await action()
@@ -171,6 +214,7 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
             if self.clock() - self.last_activity > IDLE_STOP_S:
                 await self.stop("nothing happened for a while")
                 return
+            self.buttons.claim()
             try:
                 await self.reader.start()
             except Exception as err:  # pylint: disable=broad-except
@@ -201,9 +245,8 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
         self._after(DONE_S, lambda: asyncio.ensure_future(self.stop("finished")))
 
     def _position(self):
-        todo = [i for i in self.queue if i not in self.skipped]
         try:
-            return "Card %d of %d" % (todo.index(self.card["id"]) + 1, len(todo))
+            return "Card %d of %d" % (self.queue.index(self.card["id"]) + 1, len(self.queue))
         except (ValueError, TypeError):
             return ""
 
@@ -227,6 +270,45 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
                       ["Take it off first"])
         else:
             raise WriterError("That can't be done right now")
+
+    async def button(self, name):
+        """The jukebox's own buttons. Next and previous move between cards; the knob does
+        what the screen offers."""
+        if not self.active:
+            return
+        self.last_activity = self.clock()
+        step = self.step
+        if name == "previous":
+            self._previous_card()
+        elif step == "intro" or (name == "playpause" and step == "tested"):
+            self._cancel_timer()
+            self._next_card()
+        elif step == "done":
+            await self.stop("finished")
+        elif name == "next":
+            if step in ("written", "test", "tested"):
+                self._cancel_timer()
+                self._next_card()
+            elif self.card is not None:
+                self.skipped.add(self.card["id"])
+                self._next_card()
+        elif name == "playpause" and step == "overwrite":
+            await self.action("overwrite")
+
+    def _previous_card(self):
+        """Back to the last card before this one that still needs writing."""
+        if self.card is None or self.card["id"] not in self.queue:
+            return
+        earlier = self.queue[:self.queue.index(self.card["id"])]
+        for card_id in reversed(earlier):
+            card = self.store.get(card_id)
+            if card is not None and card["status"] == "printed":
+                self._cancel_timer()
+                self.skipped.discard(card_id)
+                self.uid = self.overwrite = self.allow_overwrite = self.problem = None
+                self.card = card
+                self._set("write", "Hold card to write", [self._position()])
+                return
 
     # --- the card reader ---
 
@@ -268,10 +350,10 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
             other = next((c for t in texts for c in self.store.find_uri(t)), None)
             self.overwrite = (uid, texts)
             if other and other.get("number"):
-                lines = ["It's card #%d. Use a new card, or press Write over it" %
+                lines = ["It's card #%d. Use a new card, or press the knob to write over it" %
                          other["number"]]
             else:
-                lines = ["Use a new card, or press Write over it on your phone"]
+                lines = ["Use a new card, or press the knob to write over it"]
             self._set("overwrite", "This card already has music on it", lines,
                       accent=screens.PROBLEM)
             return {}
@@ -337,7 +419,7 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
         self.step, self.heading, self.lines = step, heading, list(lines)
         if self.card is not None and not big:
             self._screen = ("card", (self.card, self.maker.art_path(self.card["id"]), heading,
-                                     tuple(lines), accent))
+                                     tuple(lines), accent, FOOTERS.get(step, "")))
         else:
             colour = screens.GOOD if step == "tested" else screens.BACKGROUND
             self._screen = ("title", (heading, tuple(lines), colour, step == "tested"))
