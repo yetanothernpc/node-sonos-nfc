@@ -455,7 +455,11 @@
             'Printed',
             'Ready to write with the jukebox. Tick to print again.',
           ],
-          ['written', 'Written', ''],
+          [
+            'written',
+            'Written',
+            'Tick to print again: the card keeps its number.',
+          ],
         ];
         const list = $('#card-list');
         list.innerHTML = cards.length
@@ -537,7 +541,7 @@
         form.innerHTML = `<label>Top line (artist or show)<input name="title" value="${esc(c.title)}"></label>
     <label>Second line (album or episode)<input name="subtitle" value="${esc(c.subtitle)}"></label>
     <label>${c.kind === 'episode' ? 'Description' : 'Track list, one per line'}<textarea name="tracks">${esc(c.tracks.join('\n'))}</textarea></label>
-    <p class="hint">Your changes are kept for 30 days, then the card goes back to what Spotify says. Print it before then.</p>
+    <p class="hint">Your changes are kept for 30 days after your last edit, then the card goes back to what Spotify says.</p>
     <div class="row"><button class="primary">Save</button><button type="button" class="small">Cancel</button></div>`;
         form.addEventListener('submit', async (e) => {
           e.preventDefault();

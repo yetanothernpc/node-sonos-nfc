@@ -212,7 +212,8 @@ your home, and nothing in it needs to be.
    playlist can be imported in one go from Settings: handy as an "inbox" you fill from the
    Spotify app.
 2. **Check and edit.** Fix any names that are too long or too grown-up. Edits are kept for 30
-   days.
+   days after your last edit, on any card, so you can go back, edit and print a card again
+   later: it keeps its number, and what's on its sticker doesn't change.
 3. **Print.** Tick the cards and press **Preview** to check the sheet without changing
    anything, then **Print**. You get an A4 PDF: print it at
    **100% / actual size**, not "fit to page". Each card is a square of art and a square of text
@@ -264,7 +265,9 @@ An app that isn't used for 90 days may be paused by Spotify; turn it back on in 
 
 To stay within Spotify's developer terms, the card maker keeps only each card's link, number
 and progress for good. Names, track lists and artwork are a short-lived cache: refreshed from
-Spotify after a week, and dropped a day after a card is written. Spotify web pages are never
+Spotify after a week, and dropped a day after a card is written (a card you edited keeps its
+text for 30 days after the last edit). If it's needed again, it is fetched again. Spotify web
+pages are never
 scraped. Check Spotify's [Developer Policy](https://developer.spotify.com/policy) yourself if
 you're unsure about printing artwork for your own cards.
 

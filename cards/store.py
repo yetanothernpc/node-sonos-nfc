@@ -15,8 +15,9 @@ import sqlite3
 import time
 
 DAY = 24 * 3600
-# How long Spotify's data for a card is kept, by the card's status. Text you edited is kept
-# longer, so the edits are still there when you print.
+# How long Spotify's data for a card is kept, by the card's status. A card whose text you
+# edited is kept for EDITED_TTL after the last edit, whatever its status, so the edits are still
+# there when you print (or print again).
 DETAILS_TTL = {"new": 7 * DAY, "printed": 7 * DAY, "written": 1 * DAY}
 EDITED_TTL = 30 * DAY
 
@@ -39,7 +40,7 @@ CREATE TABLE IF NOT EXISTS details (
     tracks TEXT NOT NULL DEFAULT '[]',
     art_url TEXT,
     album_uri TEXT,
-    edited INTEGER NOT NULL DEFAULT 0,
+    edited REAL NOT NULL DEFAULT 0,  -- when the text was last edited; 0 if never
     fetched REAL NOT NULL
 );
 """
@@ -159,8 +160,9 @@ class Store:
             fields["tracks"] = json.dumps([str(t) for t in fields["tracks"]])
         if fields:
             self.db.execute(
-                "UPDATE details SET %s, edited = 1 WHERE card_id = ?"
-                % ", ".join("%s = ?" % k for k in fields), (*fields.values(), card_id))
+                "UPDATE details SET %s, edited = ? WHERE card_id = ?"
+                % ", ".join("%s = ?" % k for k in fields),
+                (*fields.values(), self.clock(), card_id))
             self.db.commit()
 
     def expired_details(self):
@@ -170,9 +172,12 @@ class Store:
         rows = self.db.execute("SELECT details.card_id, details.edited, details.fetched, "
                                "cards.status FROM details JOIN cards ON cards.id = details.card_id")
         for row in rows:
-            ttl = EDITED_TTL if row["edited"] and row["status"] != "written" else \
-                DETAILS_TTL.get(row["status"], DAY)
-            if now - row["fetched"] > ttl:
+            keep_until = row["fetched"] + DETAILS_TTL.get(row["status"], DAY)
+            if row["edited"]:
+                # (an edit from before edit times were kept is counted from the fetch)
+                edited_at = row["edited"] if row["edited"] > 1 else row["fetched"]
+                keep_until = max(keep_until, edited_at + EDITED_TTL)
+            if now > keep_until:
                 expired.append(row["card_id"])
         return expired
 

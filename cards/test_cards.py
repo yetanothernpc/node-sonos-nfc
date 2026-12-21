@@ -369,6 +369,26 @@ class CardMakerTest(AppTestCase):
         self.maker.expire()
         self.assertFalse(self.maker.store.get(card["id"])["has_details"])
 
+    async def test_edits_count_from_the_last_edit_on_any_card(self):
+        """Edit an old card, even a written one, and reprint it weeks later."""
+        await self.connect()
+        card = await self.add("spotify:album:" + ALBUM_ID)
+        await self.client.post("/api/print", json={"ids": [card["id"]]})
+        self.maker.store.mark_written(card["id"], "04AABBCC")
+        self.now += 20 * 3600  # details nearly a day old
+        await self.client.patch("/api/cards/%d" % card["id"], json={"subtitle": "Rain"})
+        self.now += 25 * 24 * 3600
+        self.maker.expire()
+        stored = self.maker.store.get(card["id"])
+        self.assertEqual((stored["subtitle"], stored["number"]), ("Rain", 1))
+        r = await self.client.post("/api/print", json={"ids": [card["id"]]})  # print again
+        self.assertEqual(r.status, 200)
+        stored = self.maker.store.get(card["id"])
+        self.assertEqual((stored["status"], stored["number"]), ("written", 1))
+        self.now += 6 * 24 * 3600
+        self.maker.expire()
+        self.assertFalse(self.maker.store.get(card["id"])["has_details"])
+
     async def test_written_cards_keep_details_only_a_day(self):
         await self.connect()
         card = await self.add("spotify:album:" + ALBUM_ID)
