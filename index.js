@@ -1,6 +1,10 @@
 import { NFC } from 'nfc-pcsc';
 import sonos_nfc from './lib/sonos_nfc.js';
-import { configure, get_room } from './lib/process_sonos_command.js';
+import process_sonos_command, {
+  configure,
+  get_room,
+} from './lib/process_sonos_command.js';
+import { start_quiet_time_preset } from './lib/quiet_time.js';
 import { load_settings, SettingsError } from './lib/settings.js';
 import { start_watchdog, status_writer } from './lib/systemd.js';
 
@@ -65,7 +69,23 @@ nfc.on('error', () => {
   setTimeout(() => process.exit(1), 1000);
 });
 
+// Show the screen's "card read" or "card failed" picture. Best effort: the music matters more.
+const notify_display = (kind) => {
+  if (!settings.display_api) return;
+  fetch(`${settings.display_api}/${kind}`, {
+    signal: AbortSignal.timeout(2000),
+  }).catch((err) =>
+    console.log(`Display didn't take the ${kind} screen: ${err.message}`)
+  );
+};
+
 sonos_nfc(nfc, {
   debounce_ms: settings.card_debounce_ms,
   on_status: write_status,
+  quiet_time: settings.quiet_time,
+  reader_beep: settings.reader_beep,
+  notify_display,
 });
+start_quiet_time_preset(settings.quiet_time, (command) =>
+  process_sonos_command(command)
+);

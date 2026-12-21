@@ -93,8 +93,13 @@ class FakeQwiicButton:
         self.led = 0
         self._i2c = self
         self.fail = False
+        self.debounce = None
+        self.reads = []  # if set, readByte returns these in turn, then self.status
 
     # QwiicButton API
+    def set_debounce_time(self, ms):
+        self.debounce = ms
+
     def begin(self):
         return self.connected
 
@@ -115,17 +120,42 @@ class FakeQwiicButton:
     def readByte(self, address, register):  # pylint: disable=invalid-name,unused-argument
         if self.fail:
             raise OSError("Remote I/O error")
+        if self.reads:
+            return self.reads.pop(0)
         return self.status
 
 
 class SparkFunButtonTest(unittest.TestCase):
     def setUp(self):
         self.hw = FakeQwiicButton()
-        self.button = jc.SparkFunButton(0x6F, "next", button_factory=lambda bus, addr: self.hw)
+        self.button = jc.SparkFunButton(
+            0x6F, "next", button_factory=lambda bus, addr: self.hw, sleep=lambda s: None
+        )
         self.d = mock.Mock()
 
     def poll(self, now):
         return self.button.poll(1, self.d, now)
+
+    def test_sets_the_buttons_own_debounce(self):
+        self.poll(0)
+        self.assertEqual(self.hw.debounce, 20)
+
+    def test_glitch_that_is_gone_on_the_second_read_is_ignored(self):
+        self.poll(0)
+        self.hw.reads = [jc.SparkFunButton.PRESSED, 0]
+        self.poll(0.1)
+        self.d.press.assert_not_called()
+        # a real press afterwards still works
+        self.hw.status = jc.SparkFunButton.PRESSED
+        self.poll(0.2)
+        self.d.press.assert_called_once_with("next")
+
+    def test_garbled_status_is_ignored(self):
+        self.poll(0)
+        self.hw.status = 0xFF
+        self.poll(0.1)
+        self.poll(0.2)
+        self.d.press.assert_not_called()
 
     def test_press_fires_once_on_the_way_down(self):
         self.poll(0)
@@ -177,8 +207,10 @@ class HoldToRebootTest(unittest.TestCase):
     def setUp(self):
         self.hw = {"previous": FakeQwiicButton(), "next": FakeQwiicButton()}
         self.buttons = [
-            jc.SparkFunButton(0x6F, "previous", button_factory=lambda b, a: self.hw["previous"]),
-            jc.SparkFunButton(0x6E, "next", button_factory=lambda b, a: self.hw["next"]),
+            jc.SparkFunButton(0x6F, "previous", button_factory=lambda b, a: self.hw["previous"],
+                              sleep=lambda s: None),
+            jc.SparkFunButton(0x6E, "next", button_factory=lambda b, a: self.hw["next"],
+                              sleep=lambda s: None),
         ]
         self.reboots = []
         self.reboot_result = True

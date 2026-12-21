@@ -47,6 +47,31 @@ def instrument(sonos_data_class, notify):
     sonos_data_class.set_room = set_room
 
 
+def add_card_screen_routes(webhook_module, show):
+    """Add /splash and /error to music-screen-api's web server, for the NFC program to show
+    "card read" and "card failed" pictures. Done by wrapping the aiohttp module it uses, so
+    music-screen-api itself needn't change."""
+    web = webhook_module.web
+
+    async def handle(request):
+        kind = request.match_info["kind"]
+        if not show(kind):
+            return web.Response(status=404, text="no %s picture\n" % kind)
+        return web.Response(text="ok\n")
+
+    class WebWithCardScreens:
+        def __getattr__(self, name):
+            return getattr(web, name)
+
+        @staticmethod
+        def Application(*args, **kwargs):  # pylint: disable=invalid-name
+            app = web.Application(*args, **kwargs)
+            app.router.add_get("/{kind:splash|error}", handle)
+            return app
+
+    webhook_module.web = WebWithCardScreens()
+
+
 def exit_on_crash(loop, cleanup):
     """music-screen-api runs everything in one task: if it dies, the process stays up but the
     screen never changes again (and still answers health checks). Exit instead, so systemd
@@ -86,6 +111,12 @@ def main(argv):
         pass  # e.g. no sonos_settings.py yet: go_sonos_highres.py explains what to do
     else:
         instrument(sonos_user_data.SonosData, fb_display.notify_refresh)
+    try:
+        import webhook_handler  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        pass
+    else:
+        add_card_screen_routes(webhook_handler, fb_display.show_card_screen)
     # go_sonos_highres.py uses asyncio.get_event_loop(), which picks this one up
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)

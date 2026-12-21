@@ -5,6 +5,14 @@
   "reset_shuffle": true,
   "reset_crossfade": true,
   "display_api": "http://127.0.0.1:8080",
+  "reader_beep": true,
+  "quiet_time": {
+    "enabled": false,
+    "start": "21:00",
+    "end": "07:30",
+    "card_command": "command:say/Go to bed!",
+    "preset": "bedtime"
+  },
   "controls": {
     "i2c_bus": "auto",
     "encoder": {
@@ -21,7 +29,7 @@
       },
       {
         "type": "sparkfun",
-        "address": "0x6E",
+        "address": "0x5B",
         "action": "next"
       }
     ],

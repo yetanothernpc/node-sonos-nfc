@@ -187,6 +187,26 @@ PY
     fi
     chown "$JUKEBOX_USER": "$api_settings"
   fi
+  # Presets live outside node_modules, which every update replaces
+  local presets="$APP_DIR/presets"
+  install -d -o "$JUKEBOX_USER" -g "$JUKEBOX_USER" "$presets"
+  local old_presets="$APP_DIR/node_modules/sonos-http-api/presets"
+  if [[ -d "$old_presets" && ! -L "$old_presets" ]]; then
+    find "$old_presets" -maxdepth 1 -name '*.json' ! -name 'example.json' \
+      -exec cp -n -t "$presets" {} + 2>/dev/null || true
+    chown -R "$JUKEBOX_USER": "$presets"
+  fi
+  python3 - "$api_settings" "$presets" <<'PY'
+import json, sys
+path, presets = sys.argv[1], sys.argv[2]
+with open(path) as f:
+    settings = json.load(f)
+if settings.get("presetDir") != presets:
+    settings["presetDir"] = presets
+    with open(path, "w") as f:
+        json.dump(settings, f, indent=2)
+        f.write("\n")
+PY
   if [[ "$DISPLAY_MODE" != none ]] && ! grep -q '"webhook"' "$api_settings"; then
     warn "$api_settings has no webhook: add \"webhook\": \"http://localhost:8080/\" so the display updates instantly"
   fi

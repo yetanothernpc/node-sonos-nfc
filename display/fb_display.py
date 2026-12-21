@@ -54,6 +54,10 @@ SEEK_TOLERANCE_S = 15
 # Wait this long after a change before redrawing it, so music-screen-api has finished with the
 # new data first (it cleans up track names after fetching them)
 REDRAW_DELAY_S = 1.5
+IMAGES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images")
+# Pictures shown when a card is read or fails: (file, seconds). The "card read" one stays until
+# the new music's art arrives, or this long at most.
+CARD_SCREENS = {"splash": ("splash.jpg", 10), "error": ("error.jpg", 5)}
 
 FBIOBLANK = 0x4611
 FB_BLANK_UNBLANK = 0
@@ -475,6 +479,14 @@ def notify_refresh(sonos_data):
         controller.observe(sonos_data)
 
 
+def show_card_screen(kind):
+    """Called by run_screen.py's /splash and /error web routes. Returns False if unknown."""
+    shown = False
+    for controller in _CONTROLLERS:
+        shown = controller.show_picture(kind) or shown
+    return shown
+
+
 def cleanup_all():
     """Give the screen back to the console, e.g. before exiting after a crash."""
     for controller in list(_CONTROLLERS):
@@ -520,6 +532,9 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
         self.timeout_future = None
         self._idle_future = None
         self._redraw_future = None
+        self._picture = None  # "splash" or "error" while one is on the screen
+        self._picture_future = None
+        self._pictures = {}
 
         self._power(False)
         _CONTROLLERS.append(self)
@@ -557,12 +572,15 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
 
     def update(self, code_image, image, sonos_data):
         """New track or art."""
+        if self._picture == "splash":
+            self._end_picture(redraw=False)  # the new music has arrived
         self._cancel(self._redraw_future)
         self._content = (image, code_image, sonos_data)
         self.show_album(self.show_details, self.show_details_timeout)
 
     def cleanup(self):
-        for future in (self.timeout_future, self._idle_future, self._redraw_future):
+        for future in (self.timeout_future, self._idle_future, self._redraw_future,
+                       self._picture_future):
             self._cancel(future)
         if self in _CONTROLLERS:
             _CONTROLLERS.remove(self)
@@ -591,16 +609,60 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
             self._draw()
             self._wake()
 
+    # --- card read / card failed pictures ---
+
+    def show_picture(self, kind):
+        image = self._load_picture(kind)
+        if image is None:
+            return False
+        self._cancel(self._picture_future)
+        self._picture = kind
+        self._show_frame(image)
+        self._power(True)
+        self._picture_future = self.loop.call_later(CARD_SCREENS[kind][1], self._end_picture)
+        return True
+
+    def _load_picture(self, kind):
+        if kind not in CARD_SCREENS:
+            return None
+        if kind not in self._pictures:
+            path = self.settings.get(kind + "_image") or os.path.join(
+                IMAGES_DIR, CARD_SCREENS[kind][0])
+            try:
+                with Image.open(path) as image:
+                    self._pictures[kind] = image.convert("RGB").resize(
+                        (SCREEN_W, SCREEN_H), Image.LANCZOS)
+            except OSError as err:
+                _LOGGER.warning("No %s picture: %s", kind, err)
+                self._pictures[kind] = None
+        return self._pictures[kind]
+
+    def _end_picture(self, redraw=True):
+        self._cancel(self._picture_future)
+        self._picture_future = None
+        self._picture = None
+        if not redraw:
+            return
+        # Back to whatever the screen would be showing now
+        if self.is_showing and self._content is not None:
+            self._draw()
+            self._wake()
+        else:
+            self._power(False)
+
     # --- screen ---
 
     def _draw(self):
-        if self._content is None:
-            return
+        if self._content is None or self._picture:
+            return  # a picture is up: drawn when it ends
         image, code_image, sonos_data = self._content
         frame = compose(image, code_image, sonos_data, self.fonts, details=self.details,
                         show_artist_and_album=self.show_artist_and_album,
                         show_play_state=self.show_play_state, overlay_text=self.overlay_text,
                         show_spotify_code=self.show_spotify_code)
+        self._show_frame(frame)
+
+    def _show_frame(self, frame):
         if self.rotate:
             frame = frame.rotate(-self.rotate)
         try:
@@ -627,6 +689,8 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
 
     def _power(self, on):
         """Screen on or off: the backlight, and the display itself where the driver allows."""
+        if not on and self._picture:
+            return  # e.g. Sonos stops briefly while a card's music loads: keep the picture up
         self.screen_on = on
         try:
             self.backlight.set_power(on)

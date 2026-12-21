@@ -339,6 +339,61 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(self.framebuffer.frames[-1].getpixel((360, 710)), (200, 30, 30))
 
 
+class CardScreenTest(unittest.TestCase):
+    """The "card read" and "card failed" pictures."""
+
+    def setUp(self):
+        self.loop = FakeLoop()
+        self.framebuffer = FakeFramebuffer()
+        self.backlight = FakeBacklight()
+        self.display = ControllerTest.make(self)
+        self.addCleanup(self.display.cleanup)
+
+    on = ControllerTest.on
+    play = ControllerTest.play
+
+    def colour(self):
+        return self.framebuffer.frames[-1].getpixel((360, 360))
+
+    def test_splash_shows_while_dark_then_the_new_music_replaces_it(self):
+        self.assertTrue(fb.show_card_screen("splash"))
+        self.assertTrue(self.on)
+        splash = self.framebuffer.frames[-1]
+        # Sonos stops for a moment while it loads the card's music: keep the picture up
+        self.display.hide_album()
+        self.assertTrue(self.on)
+        self.assertIs(self.framebuffer.frames[-1], splash)
+        self.play(sonos(), art((10, 200, 10)))
+        self.assertTrue(self.on)
+        self.assertEqual(self.colour(), (10, 200, 10))
+        self.loop.advance(20)  # the splash's own timer is gone
+        self.assertEqual(self.colour(), (10, 200, 10))
+
+    def test_splash_goes_dark_if_nothing_plays(self):
+        fb.show_card_screen("splash")
+        self.loop.advance(fb.CARD_SCREENS["splash"][1] + 0.1)
+        self.assertFalse(self.on)
+
+    def test_error_stays_up_then_returns_to_the_music(self):
+        self.play(sonos(), art((200, 30, 30)))
+        fb.show_card_screen("error")
+        error = self.framebuffer.frames[-1]
+        self.play(sonos(trackname="Other", raw_trackname="Other"), art((1, 2, 3)))
+        self.assertIs(self.framebuffer.frames[-1], error)  # not cut short
+        self.loop.advance(fb.CARD_SCREENS["error"][1] + 0.1)
+        self.assertTrue(self.on)
+        self.assertEqual(self.colour(), (1, 2, 3))
+
+    def test_error_while_paused_goes_dark_again(self):
+        fb.show_card_screen("error")
+        self.assertTrue(self.on)
+        self.loop.advance(fb.CARD_SCREENS["error"][1] + 0.1)
+        self.assertFalse(self.on)
+
+    def test_unknown_picture(self):
+        self.assertFalse(fb.show_card_screen("nope"))
+
+
 class ComposeTest(unittest.TestCase):
     def test_overlay_and_spotify_code(self):
         fonts = fb.Fonts(fb.find_font("DejaVu Sans Mono"))

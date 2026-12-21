@@ -17,7 +17,7 @@ anything.
 - HyperPixel 4.0 Square, set up as Pimoroni describe
 - A PC/SC NFC reader such as the ACR122U
 - Buttons, either of:
-  - SparkFun Qwiic Button (give the second one a different I2C address, e.g. `0x6E`, with SparkFun's example sketch or library)
+  - SparkFun Qwiic Button (give the second one a different I2C address, e.g. `0x5B`, with SparkFun's example sketch or library)
   - a button on any seesaw board, e.g. the Adafruit LED Arcade Button 1x4 STEMMA QT
 - Adafruit I2C STEMMA QT Rotary Encoder (seesaw, address `0x36`)
 
@@ -63,6 +63,7 @@ in this folder, where updates can't delete it. An existing `~/music-screen-api` 
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `usersettings.json`                    | Room, Sonos HTTP API address, card behaviour and the controls (below)                                                                     |
 | `jukebox.env`                          | What the installer sets up: display mode, controls on/off, auto-update, … (see `deploy/jukebox.env.example`)                              |
+| `presets/`                             | Sonos HTTP API presets (e.g. `bedtime.json`). Kept here, not in `node_modules`, so updates don't delete them                              |
 | `sonos-http-api.settings.json`         | Sonos HTTP API settings, e.g. Spotify/Apple Music credentials. Keep `"webhook": "http://localhost:8080/"` so the screen updates instantly |
 | `~/music-screen-api/sonos_settings.py` | Display settings. `room_name_for_highres` is set to your room on install                                                                  |
 
@@ -92,7 +93,7 @@ After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-co
     },
     "buttons": [
       { "type": "sparkfun", "address": "0x6F", "action": "previous" },
-      { "type": "sparkfun", "address": "0x6E", "action": "next" }
+      { "type": "sparkfun", "address": "0x5B", "action": "next" }
     ],
     "max_volume": 100,
     "reboot_hold_s": 6
@@ -119,12 +120,41 @@ After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-co
   wobbled on the reader). A _different_ card always plays straight away, cancelling whatever the
   previous card was still setting up.
 - `request_timeout_ms` (default 8000): how long to wait for the Sonos HTTP API.
+- `reader_beep` (default true): false turns off the card reader's beep (ACR122U and similar)
+  from the first card after the reader is plugged in. That first card still beeps.
+- `quiet_time`: a nightly window, e.g. for a child's bedtime:
+  ```json
+  "quiet_time": {
+    "enabled": true,
+    "start": "21:00",
+    "end": "07:30",
+    "card_command": "command:say/Go to bed!",
+    "preset": "bedtime"
+  }
+  ```
+  - `card_command`: during the window any card plays this instead of its own music. Leave it
+    `""` to let cards play as normal.
+  - `preset`: a Sonos HTTP API preset (a file in `presets/`, e.g. `presets/bedtime.json`)
+    started once as the window begins. Leave it `""` for none. It runs once a night: a restart
+    or reboot during quiet time (including the nightly update) doesn't start it again. If the
+    jukebox is switched on during quiet time it starts then.
+  - Times use the Pi's time zone: check it with `timedatectl` (set it with
+    `sudo raspi-config`, Localisation Options).
+  - The older `quietTime…` and `cardReaderBeepDisabled` settings from the prototype still work.
+- Card screens: when a card is read the screen shows a "Thinking…" picture until the new music's
+  art arrives (10 s at most); when a card can't be read or Sonos refuses it, an error picture
+  for 5 s. They're `display/images/splash.jpg` and `error.jpg`; to use your own, set
+  `"splash_image"` or `"error_image"` (a file path) in the `display` section. Needs
+  `display_api` set.
 
 Controls:
 
 - `i2c_bus`: `"auto"`, or the number `N` of `/dev/i2c-N`
 - `encoder`: `volume_step` is the change per click; set `invert` if clockwise turns it down;
   `press_action` is any action below. `"enabled": false` if you have no encoder.
+- `button_debounce_ms` (default 20) and `button_confirm_ms` (default 20): a SparkFun button
+  press is re-read this long after it's seen and only acts if it's still there, so a glitch on
+  the wires can't skip a track. Raise them if you still get phantom presses.
 - `buttons`: `type` is `sparkfun` or `seesaw`. A seesaw button also needs `pin` (and optionally
   `led_pin`), e.g. `{ "type": "seesaw", "address": "0x3A", "pin": 18, "led_pin": 12, "action": "next" }`
 - Actions: `next`, `previous`, `playpause`, `play`, `pause`, `mute`, `volume_up`,

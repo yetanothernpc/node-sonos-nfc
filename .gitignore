@@ -9,3 +9,4 @@ sonos-http-api.settings.json
 .staging/
 node_modules.old/
 __pycache__/
+presets/

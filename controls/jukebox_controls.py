@@ -63,8 +63,12 @@ DEFAULT_CONTROLS = {
     },
     "buttons": [
         {"type": "sparkfun", "address": "0x6F", "action": "previous"},
-        {"type": "sparkfun", "address": "0x6E", "action": "next"},
+        {"type": "sparkfun", "address": "0x5B", "action": "next"},
     ],
+    # SparkFun Qwiic Button: the button's own debounce (ms), and how long after a press
+    # to read it again to confirm it before acting (guards against electrical glitches)
+    "button_debounce_ms": 20,
+    "button_confirm_ms": 20,
     # The knob won't turn the volume above this (0-100)
     "max_volume": 100,
     # SparkFun Qwiic Button LED brightness (0-255) when idle and briefly when pressed
@@ -566,10 +570,16 @@ class SparkFunButton(Device):
     STATUS_REGISTER = 0x03
     CLICKED = 0x02
     PRESSED = 0x04
+    # Only the low 3 bits of the status register are used: anything else is a garbled read
+    UNUSED_BITS = 0xF8
 
-    def __init__(self, address, action, led_idle=0, led_flash=255, button_factory=None):
+    def __init__(self, address, action, led_idle=0, led_flash=255, button_factory=None,
+                 debounce_ms=20, confirm_ms=20, sleep=time.sleep):
         super().__init__("Button %s" % action, address)
         self.action = action
+        self.debounce_ms = debounce_ms
+        self.confirm_s = confirm_ms / 1000.0
+        self._sleep = sleep
         self.led_idle = led_idle
         self.led_flash = led_flash
         self._button_factory = button_factory
@@ -589,6 +599,8 @@ class SparkFunButton(Device):
             self._button = qwiic_button.QwiicButton(self.address, driver)
         if not self._button.begin():
             raise OSError("no Qwiic Button answering")
+        if self.debounce_ms:
+            self._button.set_debounce_time(int(self.debounce_ms))
         self._button.clear_event_bits()
         self._set_led(self.led_idle)
         self._was_pressed = False
@@ -608,10 +620,18 @@ class SparkFunButton(Device):
         else:
             self._button.LED_off()
 
-    def _poll(self, dispatcher, now):
+    def _read_status(self):
         status = self._button._i2c.readByte(  # pylint: disable=protected-access
             self.address, self.STATUS_REGISTER
         )
+        if status & self.UNUSED_BITS:
+            return None
+        return status
+
+    def _poll(self, dispatcher, now):
+        status = self._read_status()
+        if status is None:
+            return self._was_pressed  # garbled read: ignore it, keep the last state
         pressed = bool(status & self.PRESSED)
         clicked = bool(status & self.CLICKED)
         fire = False
@@ -619,6 +639,14 @@ class SparkFunButton(Device):
             fire = True
         elif clicked and not self._fired:
             fire = True  # a tap that came and went between two polls
+        if fire and self.confirm_s:
+            # Read again a moment later: a real press is still down, or has left the
+            # "clicked" latch set; a glitch on the wires has gone
+            self._sleep(self.confirm_s)
+            again = self._read_status()
+            if again is None or not again & (self.PRESSED | self.CLICKED):
+                LOG.debug("%s: press not confirmed, ignoring", self.name)
+                return False
         if clicked:
             self._button.clear_event_bits()
             self._fired = False
@@ -663,6 +691,8 @@ def build_devices(controls):
                     action,
                     led_idle=int(controls.get("led_idle", 0)),
                     led_flash=int(controls.get("led_flash", 255)),
+                    debounce_ms=int(controls.get("button_debounce_ms", 20)),
+                    confirm_ms=int(controls.get("button_confirm_ms", 20)),
                 )
             )
         elif kind == "seesaw":
