@@ -54,6 +54,10 @@ SEEK_TOLERANCE_S = 15
 # Wait this long after a change before redrawing it, so music-screen-api has finished with the
 # new data first (it cleans up track names after fetching them)
 REDRAW_DELAY_S = 1.5
+# Whether the screen was dark, and for what: kept in RAM (/run) across restarts of the display,
+# so restarting it (e.g. the nightly update) doesn't light a dark screen for music that was
+# already playing. Gone after a reboot.
+STATE_FILE = os.path.join(os.environ.get("JUKEBOX_RUNTIME_DIR", "/run/jukebox"), "display.json")
 IMAGES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images")
 # Pictures shown when a card is read or fails: (file, seconds). The "card read" one stays until
 # the new music's art arrives, or this long at most.
@@ -160,9 +164,9 @@ class Framebuffer:
         self.blanked = off
         return True
 
-    def close(self):
+    def close(self, unblank=True):
         try:
-            if self.blanked:
+            if self.blanked and unblank:
                 self.blank(False)
             self._map.close()
             os.close(self.fd)
@@ -201,8 +205,10 @@ class SysfsBacklight:
         if not paths:
             raise OSError("no backlight in " + root)
         self.path = paths[0]
+        with open(self.path, encoding="ascii") as f:
+            current = f.read().strip() or "0"
         with open(self.path, "w", encoding="ascii") as f:  # fails without permission
-            f.write("0")
+            f.write(current)  # unchanged: don't light the screen just to check
 
     def set_power(self, on):
         with open(self.path, "w", encoding="ascii") as f:
@@ -532,6 +538,17 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
         self.timeout_future = None
         self._idle_future = None
         self._redraw_future = None
+        self.state_file = self.settings.get("state_file", STATE_FILE)
+        self._resume_dark = None  # the state the screen was dark for, before a restart
+        self._last_key = None
+        if self.state_file:
+            try:
+                with open(self.state_file, encoding="utf-8") as f:
+                    saved = json.load(f)
+                if saved.get("dark"):
+                    self._resume_dark = saved.get("key")
+            except (OSError, ValueError, AttributeError):
+                pass
         self._picture = None  # "splash" or "error" while one is on the screen
         self._picture_future = None
         self._pictures = {}
@@ -584,8 +601,9 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
             self._cancel(future)
         if self in _CONTROLLERS:
             _CONTROLLERS.remove(self)
-        self._power(True)  # leave the screen usable for the console
-        self.framebuffer.close()
+        # Leave the screen as it is: a restart (e.g. the nightly update) shouldn't light a dark
+        # screen in the night. Stopped for good, the console comes back on the next key press.
+        self.framebuffer.close(unblank=self.screen_on)
         self.console.restore()
         self.backlight.cleanup()
 
@@ -593,6 +611,15 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
 
     def observe(self, sonos_data):
         changed, track_changed = self.detector.observe(sonos_data)
+        if changed:
+            key = json.loads(json.dumps(state_key(sonos_data), default=str))
+            first, self._last_key = self._last_key is None, key
+            if first and self._resume_dark is not None and key == self._resume_dark:
+                _LOGGER.info("Same music as before the restart, and the screen was dark: "
+                             "keeping it dark")
+                self._resume_dark = key
+                return
+            self._resume_dark = None
         if not changed or not self.is_showing:
             return
         _LOGGER.debug("Change seen%s", " (new track)" if track_changed else "")
@@ -671,6 +698,8 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
             _LOGGER.error("Couldn't draw to the framebuffer: %s", err)
 
     def _wake(self):
+        if self._resume_dark is not None:
+            return  # dark since before a restart, and nothing has changed since
         if not self.screen_on:
             _LOGGER.info("Screen on")
         self._power(True)
@@ -692,6 +721,7 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
         if not on and self._picture:
             return  # e.g. Sonos stops briefly while a card's music loads: keep the picture up
         self.screen_on = on
+        self._save_state(dark=not on)
         try:
             self.backlight.set_power(on)
         except Exception as err:  # pylint: disable=broad-except
@@ -703,6 +733,18 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
                 self.framebuffer.show(Image.new("RGB", (SCREEN_W, SCREEN_H), "black"))
             except (OSError, ValueError):
                 pass
+
+    def _save_state(self, dark):
+        if not self.state_file:
+            return
+        key = self._resume_dark if self._resume_dark is not None else self._last_key
+        try:
+            tmp = self.state_file + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"dark": dark, "key": key}, f)
+            os.replace(tmp, self.state_file)
+        except OSError:
+            pass  # e.g. no /run/jukebox: then a restart just shows the art again
 
     @staticmethod
     def _cancel(future):

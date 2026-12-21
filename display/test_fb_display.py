@@ -65,8 +65,9 @@ class FakeFramebuffer:
         self.blanked = off
         return True
 
-    def close(self):
-        pass
+    def close(self, unblank=True):
+        if unblank:
+            self.blanked = False
 
 
 class FakeBacklight:
@@ -216,7 +217,8 @@ class ControllerTest(unittest.TestCase):
     def make(self, show_details=False, idle=300, **kwargs):
         return fb.DisplayController(
             self.loop, show_details, True, None, False, True, False, "DejaVu Sans Mono",
-            settings={"idle_timeout_s": idle}, framebuffer=kwargs.get("framebuffer",
+            settings={"idle_timeout_s": idle, "state_file": kwargs.get("state_file")},
+            framebuffer=kwargs.get("framebuffer",
                                                                      self.framebuffer),
             backlight=self.backlight, console=FakeConsole(), clock=self.loop.time,
         )
@@ -337,6 +339,65 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(frame.getpixel((360, 300)), (200, 30, 30))
         self.loop.advance(11)
         self.assertEqual(self.framebuffer.frames[-1].getpixel((360, 710)), (200, 30, 30))
+
+
+class RestartTest(unittest.TestCase):
+    """Restarting the display (e.g. the nightly update) mustn't light a dark screen."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state_file = os.path.join(self.tmp.name, "display.json")
+        self.loop = FakeLoop()
+        self.framebuffer = FakeFramebuffer()
+        self.backlight = FakeBacklight()
+
+    def start(self):
+        self.display = ControllerTest.make(self, state_file=self.state_file)
+        return self.display
+
+    on = ControllerTest.on
+
+    def play(self, data, image=None):
+        ControllerTest.play(self, data, image)
+
+    def test_dark_screen_stays_dark_after_a_restart_for_the_same_music(self):
+        data = sonos()
+        self.start()
+        self.play(data)
+        self.loop.advance(301)
+        self.assertFalse(self.on)
+        self.display.cleanup()
+        self.assertFalse(self.on)  # stopping doesn't light it either
+
+        self.start()
+        self.play(sonos())  # what music-screen-api does when it starts
+        self.assertFalse(self.on)
+        # ...and a real change still brings it back
+        changed = sonos(volume=35)
+        fb.notify_refresh(changed)
+        self.loop.advance(fb.REDRAW_DELAY_S)
+        self.assertTrue(self.on)
+        self.display.cleanup()
+
+    def test_different_music_after_a_restart_is_shown(self):
+        self.start()
+        self.play(sonos())
+        self.loop.advance(301)
+        self.display.cleanup()
+        self.start()
+        self.play(sonos(trackname="New", raw_trackname="New", image_uri="http://art/2"))
+        self.assertTrue(self.on)
+        self.display.cleanup()
+
+    def test_a_lit_screen_is_lit_again_after_a_restart(self):
+        self.start()
+        self.play(sonos())
+        self.display.cleanup()
+        self.start()
+        self.play(sonos())
+        self.assertTrue(self.on)
+        self.display.cleanup()
 
 
 class CardScreenTest(unittest.TestCase):

@@ -227,6 +227,12 @@ commits. For each one that has changed:
 4. If anything is wrong, it goes back to the previous version and remembers the bad one, so it
    isn't tried again until something newer arrives
 
+Nothing restarts on nights with no new version. When something does, the music keeps playing:
+the Sonos speakers stream on their own, and the Pi only sends them commands. A card put on the
+reader in the few seconds the card program is restarting is missed; put it on again. The screen
+stays dark if it was dark and the same music is still playing, and the quiet time preset isn't
+started again.
+
 OS security updates install through unattended-upgrades. Turn any of this off in `jukebox.env`.
 
 ## Memory
