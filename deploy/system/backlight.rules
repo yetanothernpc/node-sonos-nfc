@@ -1,0 +1,3 @@
+# Installed by node-sonos-nfc deploy/install.sh: let the video group switch the display's
+# backlight, for the album-art display
+SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys%p/bl_power /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/bl_power /sys%p/brightness"

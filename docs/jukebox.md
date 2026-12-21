@@ -3,7 +3,7 @@
 A complete, unattended jukebox on a Raspberry Pi:
 
 - **NFC cards** choose what plays (this program)
-- **Album art** on a Pimoroni HyperPixel 4.0 Square ([music-screen-api](https://github.com/hankhank10/music-screen-api))
+- **Album art** on a Pimoroni HyperPixel 4.0 Square ([music-screen-api](https://github.com/hankhank10/music-screen-api)), drawn straight to the screen with no desktop, and dark whenever nothing's happening
 - **Buttons** skip back and forward, and a **rotary encoder** sets the volume and plays/pauses when pressed, all over I2C on the HyperPixel's breakout header
 - the [Sonos HTTP API](https://github.com/jishi/node-sonos-http-api) ties it all to your speakers
 
@@ -78,6 +78,10 @@ After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-co
   "reset_shuffle": true,
   "reset_crossfade": true,
   "display_api": "http://127.0.0.1:8080",
+  "display": {
+    "idle_timeout_s": 300,
+    "rotate": 0
+  },
   "controls": {
     "i2c_bus": "auto",
     "encoder": {
@@ -97,6 +101,19 @@ After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-co
 
 - `display_api`: when set, a `room:` card also switches the room the screen shows. A `room:`
   card's choice is remembered across restarts, and the buttons follow it too.
+- `display`: the album-art screen (kiosk mode)
+  - `idle_timeout_s` (default 300): the screen goes dark when the same track has played this
+    long with nothing changing; 0 keeps it on. It also goes dark whenever playback is paused or
+    stopped. It comes back, with the right art, on any change you'd notice: playing again, a new
+    track or art, the track restarting or being seeked, or a change of volume, shuffle, repeat or
+    crossfade.
+  - `rotate` (0, 90, 180 or 270): turn the picture clockwise if it's the wrong way up
+  - `font`: a font file or name for the track names (default: `use_font_family` from
+    `sonos_settings.py`, else DejaVu Sans Mono)
+  - `backlight`: `auto` (default), `sysfs`, `gpio` or `none`. Auto uses the kernel's backlight
+    control if the HyperPixel has one, else GPIO 19 as music-screen-api does
+  - `framebuffer` (default `/dev/fb0`)
+  - Everything else (details view, overlay text, Spotify codes, …) is set in `sonos_settings.py`
 - `card_debounce_ms` (default 3000): the same card read again within this time is ignored (it
   wobbled on the reader). A _different_ card always plays straight away, cancelling whatever the
   previous card was still setting up.
@@ -125,16 +142,18 @@ sudo systemctl start jukebox-update                # update now
 journalctl -u jukebox-update -u jukebox-health     # what the updater and health check did
 ```
 
-| Service                | Does                                                |
-| ---------------------- | --------------------------------------------------- |
-| `sonos-http-api`       | The Sonos HTTP API on port 5005                     |
-| `jukebox-nfc`          | Reads cards                                         |
-| `jukebox-controls`     | Buttons and volume knob                             |
-| `jukebox-display`      | Album art, full screen with no desktop (kiosk mode) |
-| `jukebox-health.timer` | Health check every 2 minutes                        |
-| `jukebox-update.timer` | Update nightly between 03:30 and 04:30              |
+| Service                | Does                                                        |
+| ---------------------- | ----------------------------------------------------------- |
+| `sonos-http-api`       | The Sonos HTTP API on port 5005                             |
+| `jukebox-nfc`          | Reads cards                                                 |
+| `jukebox-controls`     | Buttons and volume knob                                     |
+| `jukebox-display`      | Album art, drawn to the screen with no desktop (kiosk mode) |
+| `jukebox-health.timer` | Health check every 2 minutes                                |
+| `jukebox-update.timer` | Update nightly between 03:30 and 04:30                      |
 
-Kiosk mode boots to the console and gives the screen to the album art. Log in over SSH, or on
+Kiosk mode boots to the console and gives the screen to the album art: music-screen-api runs
+unchanged, but instead of opening a window it draws each screen with Pillow straight to the
+framebuffer (`display/`), so there's no X server or desktop at all. Log in over SSH, or on
 another console with Ctrl+Alt+F2. Set `DISPLAY_MODE=desktop` in `jukebox.env` and run the
 installer again to keep your desktop instead.
 
@@ -149,6 +168,7 @@ installer again to keep your desktop instead.
 | A button or the knob drops off the bus (loose cable, glitch)                  | It is reconnected in the background; the other controls keep working. If the bus number changes, it is found again         |
 | The Sonos HTTP API stops answering or loses the speakers after a network blip | The health check restarts it                                                                                               |
 | The display stops answering                                                   | The health check restarts it                                                                                               |
+| music-screen-api's main loop crashes (e.g. on an unexpected API reply)        | The display exits and systemd restarts it, instead of freezing on the last picture                                         |
 | A request to Sonos hangs                                                      | Every request has a timeout                                                                                                |
 | Wi-Fi drops                                                                   | Wi-Fi power saving is off; the health check restarts Wi-Fi, and after 20 minutes down reboots (at most every 6 hours)      |
 | The whole Pi locks up                                                         | The hardware watchdog reboots it                                                                                           |
@@ -175,7 +195,9 @@ OS security updates install through unattended-upgrades. Turn any of this off in
 
 The jukebox is built to fit on a 512 MB Pi 3 A+:
 
-- Kiosk mode runs the album art on a bare X server rather than a desktop, which saves 100-200 MB
+- Kiosk mode draws the album art straight to the framebuffer: no desktop and no X server, which
+  saves the memory a desktop and X server take (typically well over 100 MB). The display
+  process itself uses about 55 MB
 - The controls use `smbus2` directly rather than Adafruit Blinka, so the knob reader is a small
   Python process
 - Each Node process has a capped heap
@@ -190,6 +212,11 @@ The jukebox is built to fit on a 512 MB Pi 3 A+:
 - **Volume goes the wrong way**: set `"invert": true` under `encoder`.
 - **Cards aren't read**: see [Troubleshooting the card reader](../README.md#troubleshooting-the-card-reader).
   `journalctl -u jukebox-nfc` shows each card read.
-- **Screen is blank**: `journalctl -u jukebox-display`. The backlight turns off when nothing is
-  playing.
-- **Run the tests**: `npm test` (needs the dev dependencies: `npm ci`).
+- **Screen is blank**: `journalctl -u jukebox-display`. It's dark while paused, and after 5
+  minutes of the same track (`Nothing has changed for 300s, screen off` in the log). If it says
+  it can't use the framebuffer, check `ls /dev/fb0`.
+- **Picture upside down or sideways**: set `"rotate"` under `display`.
+- **Screen goes dark but stays lit** (or doesn't light): the log says which backlight control it
+  found. Try `"backlight": "gpio"` or `"sysfs"`.
+- **Run the tests**: `npm test` (needs the dev dependencies, `npm ci`, and Pillow for the display
+  tests).

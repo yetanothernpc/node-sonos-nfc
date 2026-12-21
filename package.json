@@ -9,13 +9,14 @@
     "npm": ">=7.0.0"
   },
   "scripts": {
-    "test": "jest && python3 -m unittest discover -s controls",
+    "test": "jest && npm run test:controls && npm run test:display",
     "start-all": "concurrently --kill-others \"npm start\" \"npm explore sonos-http-api -- npm start\"",
     "start": "node index.js",
     "prepare": "husky || true",
     "format": "prettier --write . && git add -A .",
     "test:js": "jest",
-    "test:controls": "python3 -m unittest discover -s controls"
+    "test:controls": "python3 -m unittest discover -s controls",
+    "test:display": "python3 -m unittest discover -s display"
   },
   "author": "Ryan Olf",
   "license": "MIT",

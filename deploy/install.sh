@@ -51,10 +51,13 @@ install_packages() {
     pcscd libpcsclite1 libpcsclite-dev libacsccid1 i2c-tools
   )
   if [[ "$DISPLAY_MODE" != none ]]; then
-    packages+=(python3-tk python3-pil python3-pil.imagetk python3-aiohttp python3-requests)
+    packages+=(python3-pil python3-aiohttp python3-requests)
   fi
   if [[ "$DISPLAY_MODE" == kiosk ]]; then
-    packages+=(xserver-xorg xinit x11-xserver-utils)
+    # Drawn straight to the framebuffer: no X server, just fonts for the track names
+    packages+=(fonts-dejavu-core fontconfig)
+  elif [[ "$DISPLAY_MODE" == desktop ]]; then
+    packages+=(python3-tk python3-pil.imagetk)
   fi
   [[ "$OS_SECURITY_UPDATES" == 1 ]] && packages+=(unattended-upgrades)
 
@@ -122,7 +125,9 @@ configure_system() {
   fi
 
   if [[ "$DISPLAY_MODE" == kiosk ]]; then
-    install_file "$system/Xwrapper.config" /etc/X11/Xwrapper.config
+    # Let the display switch the backlight
+    install_file "$system/backlight.rules" /etc/udev/rules.d/90-jukebox-backlight.rules
+    udevadm control --reload && udevadm trigger --subsystem-match=backlight || true
     # No desktop: boot to the console, and the display service takes over the first screen
     # (log in over SSH, or on another console with Ctrl+Alt+F2)
     systemctl set-default multi-user.target
