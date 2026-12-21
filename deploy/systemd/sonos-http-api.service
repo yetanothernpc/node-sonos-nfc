@@ -1,0 +1,26 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+[Unit]
+Description=Sonos HTTP API
+Wants=network-online.target
+After=network-online.target
+# Never give up restarting
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+WorkingDirectory=@APP_DIR@/node_modules/sonos-http-api
+# sonos-http-api reads settings.json from its own folder, which npm replaces on every update,
+# so the real file lives in the repo folder
+ExecStartPre=/bin/ln -sfn @APP_DIR@/sonos-http-api.settings.json @APP_DIR@/node_modules/sonos-http-api/settings.json
+ExecStart=@NODE@ --max-old-space-size=96 server.js
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=5
+RestartSteps=5
+RestartMaxDelaySec=60
+# A leak gets the service restarted instead of starving the Pi
+MemoryHigh=160M
+MemoryMax=220M
+
+[Install]
+WantedBy=multi-user.target

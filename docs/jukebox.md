@@ -1,0 +1,260 @@
+# Raspberry Pi jukebox
+
+A complete, unattended jukebox on a Raspberry Pi:
+
+- **NFC cards** choose what plays (this program)
+- **Album art** on a Pimoroni HyperPixel 4.0 Square ([music-screen-api](https://github.com/hankhank10/music-screen-api)), drawn straight to the screen with no desktop, and dark whenever nothing's happening
+- **Buttons** skip back and forward, and a **rotary encoder** sets the volume and plays/pauses when pressed, all over I2C on the HyperPixel's breakout header
+- the [Sonos HTTP API](https://github.com/jishi/node-sonos-http-api) ties it all to your speakers
+
+Each part runs as a systemd service that restarts itself, a health check fixes the problems a
+restart can't, and the software updates itself nightly, rolling back if an update breaks
+anything.
+
+## Hardware
+
+- Raspberry Pi 3, 3 A+, 4 or Zero 2 W running Raspberry Pi OS (Bookworm or Trixie; Lite is fine and uses less memory)
+- HyperPixel 4.0 Square, set up as Pimoroni describe
+- A PC/SC NFC reader such as the ACR122U
+- Buttons, either of:
+  - SparkFun Qwiic Button (give the second one a different I2C address, e.g. `0x5B`, with SparkFun's example sketch or library)
+  - a button on any seesaw board, e.g. the Adafruit LED Arcade Button 1x4 STEMMA QT
+- Adafruit I2C STEMMA QT Rotary Encoder (seesaw, address `0x36`)
+
+Daisy-chain the I2C boards into the HyperPixel's I2C breakout. Its bus number differs between Pi
+models and OS images (people report 3, 11, 22 and others). The controls find it automatically;
+`i2cdetect -l` lists the buses and `sudo i2cdetect -y N` shows what's on bus N.
+
+Don't enable the Pi's main I2C interface (`raspi-config` → I2C): the HyperPixel uses those pins
+for the display.
+
+## Install
+
+```bash
+sudo apt install -y git
+git clone https://github.com/yetanothernpc/node-sonos-nfc.git ~/node-sonos-nfc
+cd ~/node-sonos-nfc
+sudo deploy/install.sh
+sudo reboot
+```
+
+The installer asks for your Sonos room, then sets up everything: system packages, Node.js, the
+card reader (driver blacklist, polkit rule for Trixie), the controls, music-screen-api, the
+services, and the timers. It is safe to run again, so running it again is also how to repair an
+install or apply a change to `jukebox.env`.
+
+### Moving from a hand-built setup
+
+Stop whatever started the old pieces, or they will fight the new services for the card reader,
+port 5005 and the screen:
+
+- pm2: `pm2 delete all && pm2 save`, then `pm2 unstartup` (and run the command it prints)
+- a desktop autostart line for `go_sonos_highres.py` (`/etc/xdg/lxsession/LXDE-pi/autostart`,
+  `~/.config/autostart`, or labwc's `~/.config/labwc/autostart`)
+- your own button/encoder script (cron `@reboot`, `rc.local`, a systemd service)
+
+Your existing `settings.json` for the Sonos HTTP API is moved to `sonos-http-api.settings.json`
+in this folder, where updates can't delete it. An existing `~/music-screen-api` and its
+`sonos_settings.py` are kept as they are.
+
+## Configure
+
+| File                                   | What's in it                                                                                                                              |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `usersettings.json`                    | Room, Sonos HTTP API address, card behaviour and the controls (below)                                                                     |
+| `jukebox.env`                          | What the installer sets up: display mode, controls on/off, auto-update, … (see `deploy/jukebox.env.example`)                              |
+| `presets/`                             | Sonos HTTP API presets (e.g. `bedtime.json`). Kept here, not in `node_modules`, so updates don't delete them                              |
+| `sonos-http-api.settings.json`         | Sonos HTTP API settings, e.g. Spotify/Apple Music credentials. Keep `"webhook": "http://localhost:8080/"` so the screen updates instantly |
+| `~/music-screen-api/sonos_settings.py` | Display settings. `room_name_for_highres` is set to your room on install                                                                  |
+
+After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-controls`.
+
+### usersettings.json
+
+```json
+{
+  "sonos_http_api": "http://127.0.0.1:5005",
+  "sonos_room": "Living Room",
+  "reset_repeat": true,
+  "reset_shuffle": true,
+  "reset_crossfade": true,
+  "display_api": "http://127.0.0.1:8080",
+  "display": {
+    "idle_timeout_s": 300,
+    "rotate": 0
+  },
+  "controls": {
+    "i2c_bus": "auto",
+    "encoder": {
+      "address": "0x36",
+      "volume_step": 2,
+      "invert": false,
+      "press_action": "playpause"
+    },
+    "buttons": [
+      { "type": "sparkfun", "address": "0x6F", "action": "previous" },
+      { "type": "sparkfun", "address": "0x5B", "action": "next" }
+    ],
+    "max_volume": 100,
+    "reboot_hold_s": 6
+  }
+}
+```
+
+- `display_api`: when set, a `room:` card also switches the room the screen shows. A `room:`
+  card's choice is remembered across restarts, and the buttons follow it too.
+- `display`: the album-art screen (kiosk mode)
+  - `idle_timeout_s` (default 300): the screen goes dark when the same track has played this
+    long with nothing changing; 0 keeps it on. It also goes dark whenever playback is paused or
+    stopped. It comes back, with the right art, on any change you'd notice: playing again, a new
+    track or art, the track restarting or being seeked, or a change of volume, shuffle, repeat or
+    crossfade.
+  - `rotate` (0, 90, 180 or 270): turn the picture clockwise if it's the wrong way up
+  - `font`: a font file or name for the track names (default: `use_font_family` from
+    `sonos_settings.py`, else DejaVu Sans Mono)
+  - `backlight`: `auto` (default), `sysfs`, `gpio` or `none`. Auto uses the kernel's backlight
+    control if the HyperPixel has one, else GPIO 19 as music-screen-api does
+  - `framebuffer` (default `/dev/fb0`)
+  - Everything else (details view, overlay text, Spotify codes, …) is set in `sonos_settings.py`
+- `card_debounce_ms` (default 3000): the same card read again within this time is ignored (it
+  wobbled on the reader). A _different_ card always plays straight away, cancelling whatever the
+  previous card was still setting up.
+- `request_timeout_ms` (default 8000): how long to wait for the Sonos HTTP API.
+- `reader_beep` (default true): false turns off the card reader's beep (ACR122U and similar)
+  from the first card after the reader is plugged in. That first card still beeps.
+- `quiet_time`: a nightly window, e.g. for a child's bedtime:
+  ```json
+  "quiet_time": {
+    "enabled": true,
+    "start": "21:00",
+    "end": "07:30",
+    "card_command": "command:say/Go to bed!",
+    "preset": "bedtime"
+  }
+  ```
+  - `card_command`: during the window any card plays this instead of its own music. Leave it
+    `""` to let cards play as normal.
+  - `preset`: a Sonos HTTP API preset (a file in `presets/`, e.g. `presets/bedtime.json`)
+    started once as the window begins. Leave it `""` for none. It runs once a night: a restart
+    or reboot during quiet time (including the nightly update) doesn't start it again. If the
+    jukebox is switched on during quiet time it starts then.
+  - Times use the Pi's time zone: check it with `timedatectl` (set it with
+    `sudo raspi-config`, Localisation Options).
+  - The older `quietTime…` and `cardReaderBeepDisabled` settings from the prototype still work.
+- Card screens: when a card is read the screen shows a "Thinking…" picture until the new music's
+  art arrives (10 s at most); when a card can't be read or Sonos refuses it, an error picture
+  for 5 s. They're `display/images/splash.jpg` and `error.jpg`; to use your own, set
+  `"splash_image"` or `"error_image"` (a file path) in the `display` section. Needs
+  `display_api` set.
+
+Controls:
+
+- `i2c_bus`: `"auto"`, or the number `N` of `/dev/i2c-N`
+- `encoder`: `volume_step` is the change per click; set `invert` if clockwise turns it down;
+  `press_action` is any action below. `"enabled": false` if you have no encoder.
+- `button_debounce_ms` (default 20) and `button_confirm_ms` (default 20): a SparkFun button
+  press is re-read this long after it's seen and only acts if it's still there, so a glitch on
+  the wires can't skip a track. Raise them if you still get phantom presses.
+- `buttons`: `type` is `sparkfun` or `seesaw`. A seesaw button also needs `pin` (and optionally
+  `led_pin`), e.g. `{ "type": "seesaw", "address": "0x3A", "pin": 18, "led_pin": 12, "action": "next" }`
+- Actions: `next`, `previous`, `playpause`, `play`, `pause`, `mute`, `volume_up`,
+  `volume_down`, or any Sonos HTTP API instruction such as `favorite/Bedtime`
+- `max_volume`: the knob won't turn the volume above this
+- `reboot_hold_s` (default 6): hold the previous and next buttons together this long to restart
+  the Pi; their LEDs blink while you hold, and letting go cancels. 0 turns it off.
+  `reboot_buttons` (default `["previous", "next"]`) picks the buttons by their action.
+- `led_idle`, `led_flash` (0-255): SparkFun button LED brightness when idle and when pressed
+- `poll_interval_ms` (40) and `active_poll_interval_ms` (10): how often the devices are read,
+  idle and just after use
+
+## Day to day
+
+To restart the Pi from the jukebox itself, hold the previous and next buttons together for 6
+seconds. (Pressing them also skips a track each way first: buttons act the moment they go down.)
+
+```bash
+systemctl status 'jukebox-*' sonos-http-api        # is everything running?
+journalctl -f -u 'jukebox-*' -u sonos-http-api     # follow the logs
+sudo systemctl start jukebox-update                # update now
+journalctl -u jukebox-update -u jukebox-health     # what the updater and health check did
+```
+
+| Service                | Does                                                        |
+| ---------------------- | ----------------------------------------------------------- |
+| `sonos-http-api`       | The Sonos HTTP API on port 5005                             |
+| `jukebox-nfc`          | Reads cards                                                 |
+| `jukebox-controls`     | Buttons and volume knob                                     |
+| `jukebox-display`      | Album art, drawn to the screen with no desktop (kiosk mode) |
+| `jukebox-health.timer` | Health check every 2 minutes                                |
+| `jukebox-update.timer` | Update nightly between 03:30 and 04:30                      |
+
+Kiosk mode boots to the console and gives the screen to the album art: music-screen-api runs
+unchanged, but instead of opening a window it draws each screen with Pillow straight to the
+framebuffer (`display/`), so there's no X server or desktop at all. Log in over SSH, or on
+another console with Ctrl+Alt+F2. Set `DISPLAY_MODE=desktop` in `jukebox.env` and run the
+installer again to keep your desktop instead.
+
+## How it heals itself
+
+| Problem                                                                       | What happens                                                                                                               |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Something is wrong and you're not at a computer                               | Hold previous and next together for 6 seconds: the Pi restarts cleanly                                                     |
+| Any service crashes                                                           | systemd restarts it after a few seconds, backing off to once a minute, forever                                             |
+| The NFC program or controls hang                                              | They ping systemd's watchdog; when the pings stop, systemd restarts them                                                   |
+| A service leaks memory                                                        | Each has a memory limit; past it, it is restarted instead of starving the Pi                                               |
+| pcscd crashes                                                                 | The NFC program sees the lost connection and restarts; the health check restarts pcscd if no reader shows up for 3 minutes |
+| A button or the knob drops off the bus (loose cable, glitch)                  | It is reconnected in the background; the other controls keep working. If the bus number changes, it is found again         |
+| The Sonos HTTP API stops answering or loses the speakers after a network blip | The health check restarts it                                                                                               |
+| The display stops answering                                                   | The health check restarts it                                                                                               |
+| music-screen-api's main loop crashes (e.g. on an unexpected API reply)        | The display exits and systemd restarts it, instead of freezing on the last picture                                         |
+| A request to Sonos hangs                                                      | Every request has a timeout                                                                                                |
+| Wi-Fi drops                                                                   | Wi-Fi power saving is off; the health check restarts Wi-Fi, and after 20 minutes down reboots (at most every 6 hours)      |
+| The whole Pi locks up                                                         | The hardware watchdog reboots it                                                                                           |
+| The SD card fills up                                                          | Logs are capped at 64 MB; the health check trims logs and caches at 95%                                                    |
+| A mistake in `usersettings.json`                                              | The service stops with a message saying what's wrong (`journalctl -u jukebox-nfc`) instead of restarting forever           |
+
+## How updates work
+
+Nightly, `deploy/update.sh` checks this repo (the branch you cloned) and music-screen-api for new
+commits. For each one that has changed:
+
+1. New Node dependencies are downloaded into a staging folder first, so a failed download
+   changes nothing
+2. The code is fast-forwarded; local edits you made are kept, and if they conflict the update is
+   skipped
+3. Services restart, and after a minute the jukebox is checked: every service running, the Sonos
+   HTTP API and the display answering
+4. If anything is wrong, it goes back to the previous version and remembers the bad one, so it
+   isn't tried again until something newer arrives
+
+OS security updates install through unattended-upgrades. Turn any of this off in `jukebox.env`.
+
+## Memory
+
+The jukebox is built to fit on a 512 MB Pi 3 A+:
+
+- Kiosk mode draws the album art straight to the framebuffer: no desktop and no X server, which
+  saves the memory a desktop and X server take (typically well over 100 MB). The display
+  process itself uses about 55 MB
+- The controls use `smbus2` directly rather than Adafruit Blinka, so the knob reader is a small
+  Python process
+- Each Node process has a capped heap
+- Bluetooth, printing, ModemManager and triggerhappy are turned off (`TRIM_SERVICES=0` keeps
+  them)
+
+## Troubleshooting
+
+- **Controls don't respond**: `journalctl -u jukebox-controls` says which devices it found and on
+  which bus. Check `sudo i2cdetect -y N` shows `36` (encoder) and your button addresses. If
+  auto-detection picks the wrong bus, set `"i2c_bus": N`.
+- **Volume goes the wrong way**: set `"invert": true` under `encoder`.
+- **Cards aren't read**: see [Troubleshooting the card reader](../README.md#troubleshooting-the-card-reader).
+  `journalctl -u jukebox-nfc` shows each card read.
+- **Screen is blank**: `journalctl -u jukebox-display`. It's dark while paused, and after 5
+  minutes of the same track (`Nothing has changed for 300s, screen off` in the log). If it says
+  it can't use the framebuffer, check `ls /dev/fb0`.
+- **Picture upside down or sideways**: set `"rotate"` under `display`.
+- **Screen goes dark but stays lit** (or doesn't light): the log says which backlight control it
+  found. Try `"backlight": "gpio"` or `"sysfs"`.
+- **Run the tests**: `npm test` (needs the dev dependencies, `npm ci`, and Pillow for the display
+  tests).

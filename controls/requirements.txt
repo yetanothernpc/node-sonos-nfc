@@ -1,0 +1,8 @@
+# Installed with: pip install --no-deps -r requirements.txt
+# --no-deps keeps Adafruit Blinka out: the seesaw library talks to the bus through a small
+# smbus2 adapter in jukebox_controls.py instead, which saves memory and moving parts.
+smbus2==0.6.1
+adafruit-circuitpython-seesaw==1.18.2
+adafruit-circuitpython-busdevice==5.2.17
+sparkfun-qwiic-button==2.0.3
+sparkfun-qwiic-i2c==2.0.0

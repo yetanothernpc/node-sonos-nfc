@@ -1,0 +1,11 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+[Unit]
+Description=Check the jukebox every 2 minutes and fix what it can
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

@@ -1,3 +1,12 @@
 node_modules/
 /coverage
 usersettings.json
+
+# Jukebox: local settings and installed software
+jukebox.env
+sonos-http-api.settings.json
+.venv/
+.staging/
+node_modules.old/
+__pycache__/
+presets/

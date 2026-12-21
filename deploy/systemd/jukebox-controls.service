@@ -1,0 +1,28 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+[Unit]
+Description=Jukebox buttons and volume knob
+Wants=sonos-http-api.service
+After=sonos-http-api.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=@USER@
+WorkingDirectory=@APP_DIR@
+ExecStart=@APP_DIR@/.venv/bin/python -u controls/jukebox_controls.py @APP_DIR@/usersettings.json
+Environment=JUKEBOX_STATE_DIR=/var/lib/jukebox
+Environment=JUKEBOX_RUNTIME_DIR=/run/jukebox
+StateDirectory=jukebox
+WatchdogSec=30
+Restart=always
+RestartSec=3
+RestartSteps=5
+RestartMaxDelaySec=60
+RestartPreventExitStatus=78
+MemoryHigh=48M
+MemoryMax=80M
+# Read the knob promptly even when the Pi is busy
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

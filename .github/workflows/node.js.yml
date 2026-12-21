@@ -5,13 +5,12 @@ name: Node.js CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
 
     strategy:
@@ -20,17 +19,58 @@ jobs:
         # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
 
     steps:
-    - name: Checkout
-      uses: actions/checkout@v4
-    
-    - name: Install system dependencies
-      run: sudo apt install libpcsclite1 libpcsclite-dev pcscd
-        
-    - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ matrix.node-version }}
-        cache: 'npm'
-        
-    - run: npm ci
-    - run: npm test
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: sudo apt install libpcsclite1 libpcsclite-dev pcscd
+
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npm run test:js
+
+  controls:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        # Raspberry Pi OS Bookworm ships 3.11, Trixie 3.13
+        python-version: ['3.11', '3.13']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Test the controls
+        run: python -m unittest discover -s controls -v
+
+      - name: Test the display
+        run: |
+          pip install pillow
+          sudo apt-get install -y fonts-dejavu-core
+          python -m unittest discover -s display -v
+
+      - name: Check the controls work with the real libraries
+        run: |
+          pip install --no-deps -r controls/requirements.txt
+          python -c "import sys; sys.path.insert(0, 'controls'); import jukebox_controls as jc; jc.seesaw_class(); import qwiic_button"
+
+  scripts:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check the deploy scripts
+        run: shellcheck -x -e SC1091,SC2046,SC2015 deploy/*.sh

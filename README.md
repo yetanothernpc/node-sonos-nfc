@@ -1,4 +1,55 @@
-[![Node.js CI](https://github.com/ryanolf/node-sonos-nfc/actions/workflows/node.js.yml/badge.svg)](https://github.com/ryanolf/node-sonos-nfc/actions/workflows/node.js.yml)
+[![Node.js CI](https://github.com/yetanothernpc/node-sonos-nfc/actions/workflows/node.js.yml/badge.svg)](https://github.com/yetanothernpc/node-sonos-nfc/actions/workflows/node.js.yml)
+
+# About this fork
+
+This is a fork of [ryanolf/node-sonos-nfc](https://github.com/ryanolf/node-sonos-nfc), taken at
+its version 0.2.0 (commit `fbd5f33`, "Merge pull request #24"). It turns the card reader program
+into a complete Raspberry Pi jukebox, and makes the card program itself more robust. Cards and
+`usersettings.json` files made for the original still work unchanged.
+
+## Changes to the card program
+
+These apply whether or not you build the jukebox.
+
+- **The newest card wins.** A card put on the reader plays straight away, cancelling whatever an
+  earlier card was still setting up. There is no queue. A blank or unreadable card doesn't
+  interrupt what's playing.
+- **The same card read twice** within `card_debounce_ms` (default 3 s), e.g. wobbling on the
+  reader, is ignored.
+- **No more hangs.** Every request to the Sonos HTTP API has a timeout (`request_timeout_ms`,
+  default 8 s), and network errors are retried once. Failing to reset repeat, shuffle or
+  crossfade is only a warning, not a reason to give up on the card.
+- **Settings are checked at start-up**, with a clear message saying what to fix. Missing settings
+  get defaults, so older settings files keep working.
+- **`room:` cards are remembered** across restarts, and can also switch the room shown on the
+  album-art screen (`display_api`).
+- **Quiet time** (`quiet_time`): a nightly window when any card plays one fixed command (e.g.
+  "Go to bed!") and a preset (e.g. bedtime sounds) starts once as it begins.
+- **Card reader beep** can be turned off (`reader_beep: false`, ACR122U).
+- **Splash and error screens:** tells the album-art screen when a card has been read or has
+  failed.
+- **Runs well under systemd:** reports to systemd's watchdog, writes a status file for health
+  checks, and exits cleanly (to be restarted) when the connection to the card reader service is
+  lost, instead of carrying on in a broken state.
+- **Dependencies:** needs Node.js 20 or later and uses its built-in `fetch`, so `node-fetch` is
+  gone. `concurrently` is now a development dependency.
+
+## New: the Raspberry Pi jukebox
+
+Everything below is new, and described in full in [docs/jukebox.md](docs/jukebox.md).
+
+- **`controls/`:** Qwiic buttons and a seesaw rotary encoder on the I2C bus for previous, next,
+  volume and play/pause. Hold previous and next for 6 seconds to restart the Pi. Finds the I2C
+  bus by itself, survives devices being unplugged, and ignores electrical glitches.
+- **`display/`:** album art on a HyperPixel 4.0 Square, drawn straight to the screen without a
+  desktop, using [music-screen-api](https://github.com/hankhank10/music-screen-api) unchanged.
+  The screen goes dark when music is paused or nothing has changed for 5 minutes, and shows
+  "Thinking…" and error pictures for cards.
+- **`deploy/`:** one-command installer (`sudo deploy/install.sh`), systemd services that restart
+  themselves, a health check every 2 minutes that repairs stuck parts, a hardware watchdog, and
+  nightly updates that roll back automatically if the jukebox isn't healthy afterwards.
+- **Tests:** Python tests for the controls and display, more JavaScript tests, and a shellcheck
+  run, all in CI.
 
 # Background
 
@@ -13,6 +64,13 @@ Thus, I decided to build something compatible with Sonos Vinyl Emulator from the
 Going forward, maybe I (and who knows, others?) can add additional features beyond reading the card and playing a song or executing another Sonos command. It might be useful, for example, to add a front-end for programming the cards easily without having to know the details of the Sonos API or how to find the album, track, or playlist code from your service of choice.
 
 For those parents out there with Sonos and kids, let me just say that this thing is a hit with kids at least as young 4.
+
+# Raspberry Pi jukebox
+
+To build a complete jukebox, with album art on a HyperPixel screen, buttons and a volume knob,
+that installs with one command, heals itself and updates itself, see
+[docs/jukebox.md](docs/jukebox.md). The rest of this README, from the original project, covers
+the NFC program on its own.
 
 # Install
 
@@ -84,7 +142,7 @@ Install git and clone this repo. In Ubuntu/Debian/Raspberry Pi OS,
 
 ```
 $ sudo apt install git
-$ git clone https://github.com/ryanolf/node-sonos-nfc.git
+$ git clone https://github.com/yetanothernpc/node-sonos-nfc.git
 ```
 
 Install dependencies via `npm`. If you're following along in Ubuntu/Debian/Raspberry Pi OS, the commands are
@@ -96,7 +154,7 @@ $ npm install
 
 For simplicity, [sonos-http-api](https://github.com/jishi/node-sonos-http-api), needed for this program to work, is included as a dependency, though you don't need to use it if you already have an http api running elsewhere.
 
-If you _DO_ want to use the included Sonos HTTP API, it works out of the box with its built-in defaults. To use services that need credentials (e.g. Spotify or Apple Music) or to change other options, create a `settings.json` file in the `node_modules/sonos-http-api` directory, which is where sonos-http-api looks for it. See the [sonos-http-api](https://github.com/jishi/node-sonos-http-api) README for the available settings. Note that `npm install` and `npm ci` can delete and recreate `node_modules`, taking your `settings.json` with it, so keep a copy somewhere else and copy it back after updating this program.
+If you _DO_ want to use the included Sonos HTTP API, it works out of the box with its built-in defaults. To use services that need credentials (e.g. Spotify or Apple Music) or to change other options, create a `settings.json` file in the `node_modules/sonos-http-api` directory, which is where sonos-http-api looks for it. See the [sonos-http-api](https://github.com/jishi/node-sonos-http-api) README for the available settings. Note that `npm install` and `npm ci` can delete and recreate `node_modules`, taking your `settings.json` with it, so keep a copy somewhere else and copy it back after updating this program. (The jukebox installer handles this for you: it keeps the file as `sonos-http-api.settings.json` and presets in `presets/`, outside `node_modules`.)
 
 ## Configure this program
 
