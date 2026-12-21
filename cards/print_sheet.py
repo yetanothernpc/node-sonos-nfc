@@ -163,11 +163,6 @@ def draw_text_side(c, x, y, card):
             c.drawString(col_x + number_w, line_y, line)
         used += len(lines)
 
-    c.setFont("Andika", 7)
-    c.setFillColor(Color(0.6, 0.6, 0.6))
-    if card.get("number"):
-        c.drawRightString(x + CARD - 2 * mm, y + 2 * mm, "#%d" % card["number"])
-
 
 def draw_guides(c, row_y):
     """Corner cut marks outside each card, and fold ticks above and below the fold."""
@@ -204,7 +199,7 @@ def draw_art(c, x, y, card):
 
 
 def render(cards, out):
-    """Write the sheet for `cards` (dicts with number, title, subtitle, tracks, art) to out:
+    """Write the sheet for `cards` (dicts with title, subtitle, tracks, art) to out:
     a file name or a file-like object."""
     register_fonts()
     c = canvas.Canvas(out, pagesize=A4)

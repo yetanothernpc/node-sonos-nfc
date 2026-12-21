@@ -1,7 +1,7 @@
 """Writing cards with the jukebox's own card reader.
 
 Started from the web app. Steps through every card that has been printed but not written, in
-number order. For each one the jukebox's screen shows a little picture of the card and "Hold
+the order they were printed. For each one the jukebox's screen shows a little picture of the card and "Hold
 card to write". Once it's written, take it off and hold it again: it is read back the way the
 jukebox reads a card to play it, and checked.
 
@@ -349,15 +349,16 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
         if texts and uid != self.allow_overwrite:
             other = next((c for t in texts for c in self.store.find_uri(t)), None)
             self.overwrite = (uid, texts)
-            if other and other.get("number"):
-                lines = ["It's card #%d. Use a new card, or press the knob to write over it" %
-                         other["number"]]
+            name = other and (other.get("subtitle") or other.get("title"))
+            if name:
+                lines = ["It plays %s. Use a new card, or press the knob to write over it" %
+                         name]
             else:
                 lines = ["Use a new card, or press the knob to write over it"]
             self._set("overwrite", "This card already has music on it", lines,
                       accent=screens.PROBLEM)
             return {}
-        LOG.info("Writing card #%s (%s) to %s", self.card["number"], uri, uid)
+        LOG.info("Writing card %s to %s", uri, uid)
         return {"write": uri}
 
     def _trouble(self, heading, line):
@@ -378,7 +379,7 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
         }
         heading, line = reasons.get(event.get("code"), (
             "That didn't work", "Hold the card still and try again"))
-        LOG.warning("Writing card #%s failed: %s", self.card["number"],
+        LOG.warning("Writing card %s failed: %s", self.card["uri"],
                     event.get("error") or event.get("texts"))
         self._trouble(heading, line)
 
@@ -397,8 +398,8 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
                       accent=screens.PROBLEM)
             return {}
         if self.card["uri"] in texts:
-            LOG.info("Card #%s tested: it works", self.card["number"])
-            self._set("tested", "It works!", ["Card #%d is ready to play" % self.card["number"]],
+            LOG.info("Card %s tested: it works", self.card["uri"])
+            self._set("tested", "It works!", ["This card is ready to play"],
                       big=True)
             self._after(TESTED_S, self._next_card)
         elif uid == self.uid:
@@ -409,7 +410,7 @@ class WriterSession:  # pylint: disable=too-many-instance-attributes
                       accent=screens.PROBLEM)
         else:
             self._set(self.step, "That's a different card",
-                      ["Hold card #%d to test it" % self.card["number"]],
+                      ["Hold the card in the picture to test it"],
                       accent=screens.PROBLEM)
         return {}
 

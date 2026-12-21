@@ -103,11 +103,6 @@ def card_preview(card, art_path, size=300):
     if len(shown) < len(tracks) and room:
         draw.text((left + pad, y), "…and %d more" % (len(tracks) - len(shown)), font=small,
                   fill=(90, 90, 90))
-    if card.get("number"):
-        label = "#%d" % card["number"]
-        face = font(24, True)
-        draw.text((left + size - pad - draw.textlength(label, font=face), size - pad - 24),
-                  label, font=face, fill=(120, 120, 120))
     return preview
 
 

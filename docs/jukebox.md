@@ -213,19 +213,18 @@ your home, and nothing in it needs to be.
    Spotify app.
 2. **Check and edit.** Fix any names that are too long or too grown-up. Edits are kept for 30
    days after your last edit, on any card, so you can go back, edit and print a card again
-   later: it keeps its number, and what's on its sticker doesn't change.
+   later: what's on its sticker doesn't change.
 3. **Print.** Tick the cards and press **Preview** to check the sheet without changing
    anything, then **Print**. You get an A4 PDF: print it at
    **100% / actual size**, not "fit to page". Each card is a square of art and a square of text
-   with a fold between them; cut along the corner marks, fold, and laminate. Cards are numbered
-   in print order.
+   with a fold between them; cut along the corner marks, fold, and laminate.
 4. **Stick and write.** Put an NFC sticker (NTAG213 or bigger) on the back of each printed
    card, then press **Write cards** on the Cards tab. The jukebox's screen says "Let's make some
    cards!", then shows a little picture of each printed card in turn with "Hold card to write".
    Hold that card on the reader until the screen says "Written!", take it off, and hold it
    again: the jukebox reads it back the way it reads a card to play it, and says "It works!"
    before moving on to the next card. Only cards that are printed and not yet written come
-   up, in number order.
+   up, in the order they were printed (the same order as on the sheets).
 
    While cards are being written, nothing plays when a card is put on the reader. That stops
    when you press Stop, when every card is done, or after 15 minutes with nothing happening.

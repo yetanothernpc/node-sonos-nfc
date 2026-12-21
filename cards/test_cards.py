@@ -553,7 +553,7 @@ class WriterTest(AppTestCase):
         self.assertEqual(await self.tap("uid-old", [TRACK_URI]), {})
         state = await self.state()
         self.assertEqual(state["step"], "overwrite")
-        self.assertIn("card #%d" % other["number"], state["lines"][0])
+        self.assertIn("It plays Songs for Rainy Days", state["lines"][0])
         self.assertTrue(state["can_overwrite"])
         self.assertEqual(await self.tap("uid-old", [TRACK_URI]), {})  # still not
         await self.act("overwrite")

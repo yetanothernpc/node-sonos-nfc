@@ -455,11 +455,7 @@
             'Printed',
             'Ready to write with the jukebox. Tick to print again.',
           ],
-          [
-            'written',
-            'Written',
-            'Tick to print again: the card keeps its number.',
-          ],
+          ['written', 'Written', 'Tick to print again.'],
         ];
         const list = $('#card-list');
         list.innerHTML = cards.length
@@ -487,7 +483,7 @@
         el.innerHTML = `<input type="checkbox" ${selected.has(c.id) ? 'checked' : ''}>
     <img src="/art/${c.id}.jpg" alt="" onerror="this.style.visibility='hidden'">
     <div class="text">
-      <div class="name"><span class="kind">${KIND[c.kind] || esc(c.kind)}</span>${c.number ? `#${c.number} ` : ''}${esc(c.title)}</div>
+      <div class="name"><span class="kind">${KIND[c.kind] || esc(c.kind)}</span>${esc(c.title)}</div>
       <div class="sub">${esc(c.subtitle)}</div>
       <div class="actions">
         <button class="small" data-do="edit">Edit</button>
@@ -662,7 +658,7 @@
             <div style="flex:1;min-width:0">
               <p class="big">${esc(w.heading)}</p>
               <p class="lines">${w.lines.map(esc).join('<br>')}</p>
-              ${c ? `<p class="lines">#${c.number} ${esc(c.subtitle || c.title)}</p>` : ''}
+              ${c ? `<p class="lines">${esc(c.subtitle || c.title)}</p>` : ''}
             </div></div>
             <p class="lines">${w.written} written · ${w.remaining} to go${w.problem && w.problem !== w.heading ? ' · ' + esc(w.problem) : ''}</p>
             <div class="actions">${buttons.map(([a, t]) => `<button class="small" data-act="${a}">${t}</button>`).join('')}</div>`;
