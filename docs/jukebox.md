@@ -53,6 +53,9 @@ port 5005 and the screen:
   `~/.config/autostart`, or labwc's `~/.config/labwc/autostart`)
 - your own button/encoder script (cron `@reboot`, `rc.local`, a systemd service)
 
+If you copy an old `sonos_settings.py` across, its `log_file` is ignored: music-screen-api's own
+log file has no size limit, so the display logs only to the journal, which is capped at 64 MB.
+
 Your existing `settings.json` for the Sonos HTTP API is moved to `sonos-http-api.settings.json`
 in this folder, where updates can't delete it. An existing `~/music-screen-api` and its
 `sonos_settings.py` are kept as they are.
@@ -185,6 +188,7 @@ journalctl -u jukebox-update -u jukebox-health     # what the updater and health
 | `jukebox-nfc`          | Reads cards                                                 |
 | `jukebox-controls`     | Buttons and volume knob                                     |
 | `jukebox-display`      | Album art, drawn to the screen with no desktop (kiosk mode) |
+| `jukebox-cards`        | The card maker web app on port 8090                         |
 | `jukebox-health.timer` | Health check every 2 minutes                                |
 | `jukebox-update.timer` | Update nightly between 03:30 and 04:30                      |
 
@@ -193,6 +197,54 @@ unchanged, but instead of opening a window it draws each screen with Pillow stra
 framebuffer (`display/`), so there's no X server or desktop at all. Log in over SSH, or on
 another console with Ctrl+Alt+F2. Set `DISPLAY_MODE=desktop` in `jukebox.env` and run the
 installer again to keep your desktop instead.
+
+## Making cards
+
+The card maker is a small web app on the jukebox. Open `http://buttons.local:8090` (use your
+Pi's hostname) on a phone or computer on your home Wi-Fi. It is not reachable from outside
+your home, and nothing in it needs to be.
+
+1. **Add music.** Search, or paste a Spotify link (Share → Copy link) to an album, song,
+   podcast episode or playlist. A song can become a card for its whole album. A public
+   playlist can be imported in one go from Settings: handy as an "inbox" you fill from the
+   Spotify app.
+2. **Check and edit.** Fix any names that are too long or too grown-up. Edits are kept for 30
+   days.
+3. **Print.** Tick up to six cards per page and press Print. You get an A4 PDF: print it at
+   **100% / actual size**, not "fit to page". Each card is a square of art and a square of text
+   with a fold between them; cut along the corner marks, fold, and laminate. Cards are numbered
+   in print order.
+4. **Write.** (Coming next: the jukebox's own reader will write each printed card in turn.)
+
+### Setting up Spotify
+
+The card maker looks music up with Spotify's Web API, so it needs a free Spotify developer app:
+
+1. Sign in at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and
+   turn on two-step verification for the account (Spotify's terms ask for it).
+2. Create an app. Any name and description will do; the redirect URI is never used, so
+   `http://127.0.0.1/` is fine. Tick "Web API".
+3. Open the app's settings and copy the Client ID and Client secret into the card maker's
+   **Settings** tab. They are checked with Spotify, then stored only on the Pi
+   (`/var/lib/jukebox/spotify.json`, readable only by the jukebox user). The page never shows
+   the secret again.
+
+An app that isn't used for 90 days may be paused by Spotify; turn it back on in the dashboard.
+
+### What it keeps
+
+To stay within Spotify's developer terms, the card maker keeps only each card's link, number
+and progress for good. Names, track lists and artwork are a short-lived cache: refreshed from
+Spotify after a week, and dropped a day after a card is written. Spotify web pages are never
+scraped. Check Spotify's [Developer Policy](https://developer.spotify.com/policy) yourself if
+you're unsure about printing artwork for your own cards.
+
+### Adding from your iPhone's share menu
+
+Make a Shortcut that accepts URLs from the share sheet and opens
+`http://buttons.local:8090/add?link=` followed by the shared URL (Open URLs). Turn on "Show in
+Share Sheet". Then, in Spotify, Share → More → your Shortcut adds the music and opens the card
+maker.
 
 ## How it heals itself
 

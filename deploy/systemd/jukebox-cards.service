@@ -1,0 +1,28 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+# Card maker: a web app on the home network for making and printing jukebox cards
+[Unit]
+Description=Jukebox card maker (web app on port 8090)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+WorkingDirectory=@APP_DIR@
+ExecStart=/usr/bin/python3 -u @APP_DIR@/cards/cards_app.py
+Environment=JUKEBOX_STATE_DIR=/var/lib/jukebox
+Environment=JUKEBOX_SETTINGS=@APP_DIR@/usersettings.json
+StateDirectory=jukebox
+# The Spotify secret and the card list are only for this user
+UMask=0077
+Restart=always
+RestartSec=5
+RestartSteps=5
+RestartMaxDelaySec=60
+MemoryHigh=80M
+MemoryMax=150M
+# Making cards is never urgent: let the music and the knob go first
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

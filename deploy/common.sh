@@ -18,6 +18,7 @@ load_env() {
   SCREEN_REPO="https://github.com/hankhank10/music-screen-api.git"
   DISPLAY_MODE="kiosk"
   ENABLE_CONTROLS=1
+  ENABLE_CARDS=1
   AUTO_UPDATE=1
   UPDATE_SCREEN=1
   OS_SECURITY_UPDATES=1
@@ -55,6 +56,7 @@ setting() {
 jukebox_services() {
   local services=(sonos-http-api jukebox-nfc)
   [[ "$ENABLE_CONTROLS" == 1 ]] && services+=(jukebox-controls)
+  [[ "$ENABLE_CARDS" == 1 ]] && services+=(jukebox-cards)
   # Until the first reboot into kiosk mode the desktop still has the screen
   if [[ "$DISPLAY_MODE" == kiosk ]] && ! systemctl is-active --quiet display-manager; then
     services+=(jukebox-display)

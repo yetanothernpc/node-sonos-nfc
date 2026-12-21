@@ -92,6 +92,23 @@ def exit_on_crash(loop, cleanup):
     loop.set_exception_handler(handler)
 
 
+def quiet_log_file():
+    """Send music-screen-api's logs only to the journal, which keeps itself small.
+
+    Its own log_file has no size limit, and on the prototype it grew to gigabytes.
+    A sonos_settings.py copied from an old install may still turn it on.
+    """
+    try:
+        import sonos_settings  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        return
+    if getattr(sonos_settings, "log_file", None):
+        logging.getLogger(__name__).info(
+            "Ignoring log_file in sonos_settings.py: logs go to the journal"
+        )
+        sonos_settings.log_file = None
+
+
 def main(argv):
     screen_dir = os.path.abspath(argv[1] if len(argv) > 1 else os.getcwd())
     script = os.path.join(screen_dir, "go_sonos_highres.py")
@@ -103,6 +120,8 @@ def main(argv):
     os.chdir(screen_dir)
 
     import fb_display  # pylint: disable=import-outside-toplevel
+
+    quiet_log_file()
 
     sys.modules["display_controller"] = fb_display
     try:

@@ -39,6 +39,9 @@ main() {
   log ""
   log "Done. Status:  systemctl status 'jukebox-*' sonos-http-api"
   log "      Logs:    journalctl -f -u 'jukebox-*' -u sonos-http-api"
+  if [[ "$ENABLE_CARDS" == 1 ]]; then
+    log "      Cards:   http://$(hostname).local:8090 on your phone or computer"
+  fi
   if [[ "$DISPLAY_MODE" == kiosk ]] && systemctl is-active --quiet display-manager; then
     log "Reboot to start the display in kiosk mode: sudo reboot"
   fi
@@ -58,6 +61,10 @@ install_packages() {
     packages+=(fonts-dejavu-core fontconfig)
   elif [[ "$DISPLAY_MODE" == desktop ]]; then
     packages+=(python3-tk python3-pil.imagetk)
+  fi
+  if [[ "$ENABLE_CARDS" == 1 ]]; then
+    # Card maker: web server, PDF sheets, and Andika, a font made for children learning to read
+    packages+=(python3-aiohttp python3-pil python3-reportlab fonts-sil-andika fonts-dejavu-core)
   fi
   [[ "$OS_SECURITY_UPDATES" == 1 ]] && packages+=(unattended-upgrades)
 
@@ -274,6 +281,7 @@ install_units() {
   local disable=()
   [[ "$ENABLE_CONTROLS" == 1 ]] && enable+=(jukebox-controls) || disable+=(jukebox-controls)
   [[ "$DISPLAY_MODE" == kiosk ]] && enable+=(jukebox-display) || disable+=(jukebox-display)
+  [[ "$ENABLE_CARDS" == 1 ]] && enable+=(jukebox-cards) || disable+=(jukebox-cards)
   [[ "$AUTO_UPDATE" == 1 ]] && enable+=(jukebox-update.timer) || disable+=(jukebox-update.timer)
 
   systemctl enable "${enable[@]}"

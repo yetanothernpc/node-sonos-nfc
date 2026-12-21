@@ -159,8 +159,10 @@ class CardMakerTest(unittest.IsolatedAsyncioTestCase):
 
         import aiohttp  # pylint: disable=import-outside-toplevel
         self.http = aiohttp.ClientSession()
+        self.now = 1_000_000.0
         self.maker = cards_app.CardMaker(self.tmp.name, {"market": "GB"},
-                                         spotify_factory=factory, http=self.http)
+                                         spotify_factory=factory, http=self.http,
+                                         clock=lambda: self.now)
         self.client = TestClient(TestServer(cards_app.make_app(self.maker)))
         await self.client.start_server()
 
@@ -304,6 +306,62 @@ class CardMakerTest(unittest.IsolatedAsyncioTestCase):
         await self.client.delete("/api/cards/%d" % card["id"])
         self.assertEqual((await (await self.client.get("/api/cards")).json())["cards"], [])
         self.assertEqual((await self.client.get("/art/%d.jpg" % card["id"])).status, 404)
+
+    # --- Spotify's data is only cached, never kept for good ---
+
+    def stored_columns(self):
+        return [r[1] for r in self.maker.store.db.execute("PRAGMA table_info(cards)")]
+
+    async def test_only_the_link_and_status_are_kept_for_good(self):
+        self.assertEqual(sorted(self.stored_columns()), sorted(
+            ["id", "kind", "uri", "status", "number", "card_uid", "added", "printed", "written"]))
+
+    async def test_cached_details_and_art_expire_and_are_fetched_again(self):
+        await self.connect()
+        card = await self.add("spotify:album:" + ALBUM_ID)
+        art = self.maker.art_path(card["id"])
+        self.assertTrue(os.path.exists(art))
+        fetches = len([r for r in self.fake.requests if "/albums/" in r])
+
+        self.now += 8 * 24 * 3600
+        self.maker.expire()
+        self.assertFalse(self.maker.store.get(card["id"])["has_details"])
+        self.assertFalse(os.path.exists(art))
+
+        # Needed again (the list, or printing): fetched fresh
+        cards = (await (await self.client.get("/api/cards")).json())["cards"]
+        self.assertEqual(cards[0]["subtitle"], "Songs for Rainy Days")
+        self.assertTrue(os.path.exists(art))
+        self.assertGreater(len([r for r in self.fake.requests if "/albums/" in r]), fetches)
+
+    async def test_edits_are_kept_longer_but_not_for_good(self):
+        await self.connect()
+        card = await self.add("spotify:album:" + ALBUM_ID)
+        await self.client.patch("/api/cards/%d" % card["id"], json={"subtitle": "Rain"})
+        self.now += 8 * 24 * 3600
+        self.maker.expire()
+        self.assertEqual(self.maker.store.get(card["id"])["subtitle"], "Rain")
+        self.now += 30 * 24 * 3600
+        self.maker.expire()
+        self.assertFalse(self.maker.store.get(card["id"])["has_details"])
+
+    async def test_written_cards_keep_details_only_a_day(self):
+        await self.connect()
+        card = await self.add("spotify:album:" + ALBUM_ID)
+        self.maker.store.mark_written(card["id"], "04AABBCC")
+        self.now += 25 * 3600
+        self.maker.expire()
+        stored = self.maker.store.get(card["id"])
+        self.assertFalse(stored["has_details"])
+        self.assertEqual((stored["uri"], stored["card_uid"]),
+                         ("spotify:album:" + ALBUM_ID, "04AABBCC"))
+
+    async def test_stray_art_files_are_removed(self):
+        stray = os.path.join(self.maker.art_dir, "99.jpg")
+        with open(stray, "wb") as f:
+            f.write(jpeg())
+        self.maker.expire()
+        self.assertFalse(os.path.exists(stray))
 
     async def test_index_page(self):
         r = await self.client.get("/")

@@ -1,200 +1,436 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jukebox cards</title>
-<style>
-  :root { --accent: #2b6cb0; --muted: #6b7280; --line: #e5e7eb; --bg: #f7f7f8; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 16px/1.4 system-ui, -apple-system, sans-serif; background: var(--bg); color: #111; }
-  header { position: sticky; top: 0; z-index: 2; background: #fff; border-bottom: 1px solid var(--line); }
-  header h1 { margin: 0; padding: 12px 16px 4px; font-size: 20px; }
-  nav { display: flex; gap: 4px; padding: 0 12px; }
-  nav button { flex: 1; border: 0; background: none; padding: 10px; font-size: 15px; color: var(--muted); border-bottom: 3px solid transparent; }
-  nav button.on { color: var(--accent); border-color: var(--accent); font-weight: 600; }
-  main { max-width: 760px; margin: 0 auto; padding: 16px; }
-  section { display: none; } section.on { display: block; }
-  input, textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; }
-  textarea { min-height: 140px; }
-  button.primary, button.small { border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; padding: 10px 16px; }
-  button.small { padding: 6px 10px; font-size: 14px; background: #e8eef7; color: var(--accent); }
-  button.danger { background: #fdecec; color: #b42318; }
-  button:disabled { opacity: .5; }
-  .row { display: flex; gap: 8px; align-items: center; }
-  .list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-  .item { display: flex; gap: 12px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
-  .item img, .item .noimg { width: 64px; height: 64px; border-radius: 6px; object-fit: cover; flex: none; background: #e5e7eb; }
-  .item .text { flex: 1; min-width: 0; }
-  .item .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .sub { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .kind { display: inline-block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-right: 4px; }
-  .item input[type=checkbox] { width: 22px; height: 22px; flex: none; }
-  h2 { font-size: 16px; margin: 20px 0 4px; color: var(--muted); font-weight: 600; }
-  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-  .bar { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 10px 16px; display: none; }
-  .bar.on { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-  #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: #111; color: #fff; padding: 10px 16px; border-radius: 8px; display: none; max-width: 90vw; z-index: 3; }
-  .hint { color: var(--muted); font-size: 14px; }
-  .edit { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-  label { font-size: 14px; color: var(--muted); }
-</style>
-</head>
-<body>
-<header>
-  <h1>Jukebox cards</h1>
-  <nav>
-    <button data-tab="add" class="on">Add</button>
-    <button data-tab="cards">Cards</button>
-    <button data-tab="settings">Settings</button>
-  </nav>
-</header>
-<main>
-  <section id="add" class="on">
-    <form id="search-form" class="row">
-      <input id="q" placeholder="Search, or paste a Spotify link" autocomplete="off" enterkeyhint="search">
-      <button class="primary">Go</button>
-    </form>
-    <p class="hint">In Spotify, use Share → Copy link on an album, song, podcast episode or playlist, then paste it here.</p>
-    <div id="results" class="list"></div>
-  </section>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jukebox cards</title>
+    <style>
+      :root {
+        --accent: #2b6cb0;
+        --muted: #6b7280;
+        --line: #e5e7eb;
+        --bg: #f7f7f8;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          16px/1.4 system-ui,
+          -apple-system,
+          sans-serif;
+        background: var(--bg);
+        color: #111;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #fff;
+        border-bottom: 1px solid var(--line);
+      }
+      header h1 {
+        margin: 0;
+        padding: 12px 16px 4px;
+        font-size: 20px;
+      }
+      nav {
+        display: flex;
+        gap: 4px;
+        padding: 0 12px;
+      }
+      nav button {
+        flex: 1;
+        border: 0;
+        background: none;
+        padding: 10px;
+        font-size: 15px;
+        color: var(--muted);
+        border-bottom: 3px solid transparent;
+      }
+      nav button.on {
+        color: var(--accent);
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+      section {
+        display: none;
+      }
+      section.on {
+        display: block;
+      }
+      input,
+      textarea {
+        width: 100%;
+        font: inherit;
+        padding: 10px 12px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: #fff;
+      }
+      textarea {
+        min-height: 140px;
+      }
+      button.primary,
+      button.small {
+        border: 0;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        padding: 10px 16px;
+      }
+      button.small {
+        padding: 6px 10px;
+        font-size: 14px;
+        background: #e8eef7;
+        color: var(--accent);
+      }
+      button.danger {
+        background: #fdecec;
+        color: #b42318;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .item {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 8px;
+      }
+      .item img,
+      .item .noimg {
+        width: 64px;
+        height: 64px;
+        border-radius: 6px;
+        object-fit: cover;
+        flex: none;
+        background: #e5e7eb;
+      }
+      .item .text {
+        flex: 1;
+        min-width: 0;
+      }
+      .item .name {
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .item .sub {
+        color: var(--muted);
+        font-size: 14px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .kind {
+        display: inline-block;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 0 4px;
+        margin-right: 4px;
+      }
+      .item input[type='checkbox'] {
+        width: 22px;
+        height: 22px;
+        flex: none;
+      }
+      h2 {
+        font-size: 16px;
+        margin: 20px 0 4px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .actions {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+      }
+      .bar {
+        position: sticky;
+        bottom: 0;
+        background: #fff;
+        border-top: 1px solid var(--line);
+        padding: 10px 16px;
+        display: none;
+      }
+      .bar.on {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      #toast {
+        position: fixed;
+        left: 50%;
+        bottom: 80px;
+        transform: translateX(-50%);
+        background: #111;
+        color: #fff;
+        padding: 10px 16px;
+        border-radius: 8px;
+        display: none;
+        max-width: 90vw;
+        z-index: 3;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .edit {
+        margin-top: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      label {
+        font-size: 14px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Jukebox cards</h1>
+      <nav>
+        <button data-tab="add" class="on">Add</button>
+        <button data-tab="cards">Cards</button>
+        <button data-tab="settings">Settings</button>
+      </nav>
+    </header>
+    <main>
+      <section id="add" class="on">
+        <form id="search-form" class="row">
+          <input
+            id="q"
+            placeholder="Search, or paste a Spotify link"
+            autocomplete="off"
+            enterkeyhint="search"
+          />
+          <button class="primary">Go</button>
+        </form>
+        <p class="hint">
+          In Spotify, use Share → Copy link on an album, song, podcast episode
+          or playlist, then paste it here.
+        </p>
+        <div id="results" class="list"></div>
+      </section>
 
-  <section id="cards">
-    <div id="card-list"></div>
-  </section>
+      <section id="cards">
+        <div id="card-list"></div>
+      </section>
 
-  <section id="settings">
-    <h2>Spotify</h2>
-    <p id="spotify-state" class="hint"></p>
-    <form id="settings-form" class="edit">
-      <label>Client ID <input id="client_id" autocomplete="off"></label>
-      <label>Client secret <input id="client_secret" type="password" autocomplete="off"></label>
-      <button class="primary">Save</button>
-    </form>
-    <p class="hint">From your app at developer.spotify.com → Dashboard → your app → Settings. The secret is kept on the jukebox and never shown again.</p>
-    <h2>Import a playlist</h2>
-    <form id="import-form" class="edit">
-      <input id="import-link" placeholder="Public Spotify playlist link">
-      <button class="primary">Import its songs and episodes</button>
-    </form>
-    <p class="hint">Each song or episode becomes a card. Anything already on the list is skipped, so you can import the same playlist again later to pick up new additions.</p>
-  </section>
-</main>
-<div id="print-bar" class="bar">
-  <span id="print-count"></span>
-  <button id="print" class="primary">Print</button>
-</div>
-<div id="toast"></div>
+      <section id="settings">
+        <h2>Spotify</h2>
+        <p id="spotify-state" class="hint"></p>
+        <form id="settings-form" class="edit">
+          <label>Client ID <input id="client_id" autocomplete="off" /></label>
+          <label
+            >Client secret
+            <input id="client_secret" type="password" autocomplete="off"
+          /></label>
+          <button class="primary">Save</button>
+        </form>
+        <p class="hint">
+          From your app at developer.spotify.com → Dashboard → your app →
+          Settings. The secret is kept on the jukebox and never shown again.
+        </p>
+        <h2>Import a playlist</h2>
+        <form id="import-form" class="edit">
+          <input id="import-link" placeholder="Public Spotify playlist link" />
+          <button class="primary">Import its songs and episodes</button>
+        </form>
+        <p class="hint">
+          Each song or episode becomes a card. Anything already on the list is
+          skipped, so you can import the same playlist again later to pick up
+          new additions.
+        </p>
+      </section>
+    </main>
+    <div id="print-bar" class="bar">
+      <span id="print-count"></span>
+      <button id="print" class="primary">Print</button>
+    </div>
+    <div id="toast"></div>
 
-<script>
-const $ = (s, el = document) => el.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const KIND = {track: 'Song', album: 'Album', episode: 'Episode', playlist: 'Playlist'};
-let cards = [];
-const selected = new Set();
+    <script>
+      const $ = (s, el = document) => el.querySelector(s);
+      const esc = (s) =>
+        String(s ?? '').replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              '&': '&amp;',
+              '<': '&lt;',
+              '>': '&gt;',
+              '"': '&quot;',
+              "'": '&#39;',
+            })[c]
+        );
+      const KIND = {
+        track: 'Song',
+        album: 'Album',
+        episode: 'Episode',
+        playlist: 'Playlist',
+      };
+      let cards = [];
+      const selected = new Set();
 
-function toast(text, ms = 3000) {
-  const t = $('#toast');
-  t.textContent = text;
-  t.style.display = 'block';
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.style.display = 'none'), ms);
-}
+      function toast(text, ms = 3000) {
+        const t = $('#toast');
+        t.textContent = text;
+        t.style.display = 'block';
+        clearTimeout(toast.timer);
+        toast.timer = setTimeout(() => (t.style.display = 'none'), ms);
+      }
 
-async function api(method, url, body) {
-  const res = await fetch(url, {
-    method,
-    headers: body ? {'Content-Type': 'application/json'} : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-  return data;
-}
+      async function api(method, url, body) {
+        const res = await fetch(url, {
+          method,
+          headers: body ? { 'Content-Type': 'application/json' } : {},
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok)
+          throw new Error(data.error || `Request failed (${res.status})`);
+        return data;
+      }
 
-function show(tab) {
-  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-  document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.id === tab));
-  if (tab === 'cards') loadCards();
-  if (tab === 'settings') loadSettings();
-  updateBar();
-}
-document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
+      function show(tab) {
+        document
+          .querySelectorAll('nav button')
+          .forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+        document
+          .querySelectorAll('section')
+          .forEach((s) => s.classList.toggle('on', s.id === tab));
+        if (tab === 'cards') loadCards();
+        if (tab === 'settings') loadSettings();
+        updateBar();
+      }
+      document
+        .querySelectorAll('nav button')
+        .forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
 
-// --- add ---
-const looksLikeLink = (s) => /spotify\.(com|link|app\.link)|^spotify:/i.test(s);
+      // --- add ---
+      const looksLikeLink = (s) =>
+        /spotify\.(com|link|app\.link)|^spotify:/i.test(s);
 
-$('#search-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const q = $('#q').value.trim();
-  if (!q) return;
-  if (looksLikeLink(q)) return addCard(q);
-  $('#results').innerHTML = '<p class="hint">Searching…</p>';
-  try {
-    const {results} = await api('GET', '/api/search?q=' + encodeURIComponent(q));
-    $('#results').innerHTML = results.length ? '' : '<p class="hint">Nothing found</p>';
-    for (const r of results) {
-      const el = document.createElement('div');
-      el.className = 'item';
-      el.innerHTML = `${r.thumb ? `<img src="${esc(r.thumb)}" alt="">` : '<div class="noimg"></div>'}
+      $('#search-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = $('#q').value.trim();
+        if (!q) return;
+        if (looksLikeLink(q)) return addCard(q);
+        $('#results').innerHTML = '<p class="hint">Searching…</p>';
+        try {
+          const { results } = await api(
+            'GET',
+            '/api/search?q=' + encodeURIComponent(q)
+          );
+          $('#results').innerHTML = results.length
+            ? ''
+            : '<p class="hint">Nothing found</p>';
+          for (const r of results) {
+            const el = document.createElement('div');
+            el.className = 'item';
+            el.innerHTML = `${r.thumb ? `<img src="${esc(r.thumb)}" alt="">` : '<div class="noimg"></div>'}
         <div class="text"><div class="name"><span class="kind">${KIND[r.kind] || esc(r.kind)}</span>${esc(r.name)}</div>
         <div class="sub">${esc(r.subtitle)}</div></div>
         <button class="small">Add</button>`;
-      $('button', el).addEventListener('click', async (ev) => {
-        ev.target.disabled = true;
-        await addCard(r.uri);
-        ev.target.textContent = 'Added';
+            $('button', el).addEventListener('click', async (ev) => {
+              ev.target.disabled = true;
+              await addCard(r.uri);
+              ev.target.textContent = 'Added';
+            });
+            $('#results').append(el);
+          }
+        } catch (err) {
+          $('#results').innerHTML = '';
+          toast(err.message, 5000);
+        }
       });
-      $('#results').append(el);
-    }
-  } catch (err) {
-    $('#results').innerHTML = '';
-    toast(err.message, 5000);
-  }
-});
 
-async function addCard(link) {
-  try {
-    const {card, duplicate} = await api('POST', '/api/cards', {link});
-    toast(`Added: ${card.subtitle || card.title}${duplicate ? ' (you already had a card for this)' : ''}`);
-    if (looksLikeLink($('#q').value)) $('#q').value = '';
-  } catch (err) {
-    toast(err.message, 5000);
-  }
-}
+      async function addCard(link) {
+        try {
+          const { card, duplicate } = await api('POST', '/api/cards', { link });
+          toast(
+            `Added: ${card.subtitle || card.title}${duplicate ? ' (you already had a card for this)' : ''}`
+          );
+          if (looksLikeLink($('#q').value)) $('#q').value = '';
+        } catch (err) {
+          toast(err.message, 5000);
+        }
+      }
 
-// --- cards ---
-async function loadCards() {
-  try {
-    ({cards} = await api('GET', '/api/cards'));
-  } catch (err) {
-    return toast(err.message);
-  }
-  for (const id of [...selected]) if (!cards.some((c) => c.id === id)) selected.delete(id);
-  const groups = [
-    ['new', 'To print', 'Tick the cards to print, then press Print.'],
-    ['printed', 'Printed', 'Ready to write with the jukebox. Tick to print again.'],
-    ['written', 'Written', ''],
-  ];
-  const list = $('#card-list');
-  list.innerHTML = cards.length ? '' : '<p class="hint">No cards yet: add some from the Add tab.</p>';
-  for (const [status, heading, hint] of groups) {
-    const group = cards.filter((c) => c.status === status);
-    if (!group.length) continue;
-    list.insertAdjacentHTML('beforeend', `<h2>${heading} (${group.length})</h2>${hint ? `<p class="hint">${hint}</p>` : ''}`);
-    const box = document.createElement('div');
-    box.className = 'list';
-    for (const c of group) box.append(cardItem(c));
-    list.append(box);
-  }
-  updateBar();
-}
+      // --- cards ---
+      async function loadCards() {
+        try {
+          ({ cards } = await api('GET', '/api/cards'));
+        } catch (err) {
+          return toast(err.message);
+        }
+        for (const id of [...selected])
+          if (!cards.some((c) => c.id === id)) selected.delete(id);
+        const groups = [
+          ['new', 'To print', 'Tick the cards to print, then press Print.'],
+          [
+            'printed',
+            'Printed',
+            'Ready to write with the jukebox. Tick to print again.',
+          ],
+          ['written', 'Written', ''],
+        ];
+        const list = $('#card-list');
+        list.innerHTML = cards.length
+          ? ''
+          : '<p class="hint">No cards yet: add some from the Add tab.</p>';
+        for (const [status, heading, hint] of groups) {
+          const group = cards.filter((c) => c.status === status);
+          if (!group.length) continue;
+          list.insertAdjacentHTML(
+            'beforeend',
+            `<h2>${heading} (${group.length})</h2>${hint ? `<p class="hint">${hint}</p>` : ''}`
+          );
+          const box = document.createElement('div');
+          box.className = 'list';
+          for (const c of group) box.append(cardItem(c));
+          list.append(box);
+        }
+        updateBar();
+      }
 
-function cardItem(c) {
-  const el = document.createElement('div');
-  el.className = 'item';
-  el.style.flexWrap = 'wrap';
-  el.innerHTML = `<input type="checkbox" ${selected.has(c.id) ? 'checked' : ''}>
+      function cardItem(c) {
+        const el = document.createElement('div');
+        el.className = 'item';
+        el.style.flexWrap = 'wrap';
+        el.innerHTML = `<input type="checkbox" ${selected.has(c.id) ? 'checked' : ''}>
     <img src="/art/${c.id}.jpg" alt="" onerror="this.style.visibility='hidden'">
     <div class="text">
       <div class="name"><span class="kind">${KIND[c.kind] || esc(c.kind)}</span>${c.number ? `#${c.number} ` : ''}${esc(c.title)}</div>
@@ -205,114 +441,150 @@ function cardItem(c) {
         <button class="small danger" data-do="delete">Delete</button>
       </div>
     </div>`;
-  $('input', el).addEventListener('change', (e) => {
-    e.target.checked ? selected.add(c.id) : selected.delete(c.id);
-    updateBar();
-  });
-  $('[data-do=edit]', el).addEventListener('click', () => editCard(el, c));
-  $('[data-do=delete]', el).addEventListener('click', async () => {
-    if (!confirm(`Delete the card for ${c.subtitle || c.title}?`)) return;
-    await api('DELETE', `/api/cards/${c.id}`).catch((err) => toast(err.message));
-    selected.delete(c.id);
-    loadCards();
-  });
-  $('[data-do=album]', el)?.addEventListener('click', async (e) => {
-    e.target.disabled = true;
-    try {
-      await api('POST', `/api/cards/${c.id}/album`);
-      loadCards();
-    } catch (err) {
-      toast(err.message);
-      e.target.disabled = false;
-    }
-  });
-  return el;
-}
+        $('input', el).addEventListener('change', (e) => {
+          e.target.checked ? selected.add(c.id) : selected.delete(c.id);
+          updateBar();
+        });
+        $('[data-do=edit]', el).addEventListener('click', () =>
+          editCard(el, c)
+        );
+        $('[data-do=delete]', el).addEventListener('click', async () => {
+          if (!confirm(`Delete the card for ${c.subtitle || c.title}?`)) return;
+          await api('DELETE', `/api/cards/${c.id}`).catch((err) =>
+            toast(err.message)
+          );
+          selected.delete(c.id);
+          loadCards();
+        });
+        $('[data-do=album]', el)?.addEventListener('click', async (e) => {
+          e.target.disabled = true;
+          try {
+            await api('POST', `/api/cards/${c.id}/album`);
+            loadCards();
+          } catch (err) {
+            toast(err.message);
+            e.target.disabled = false;
+          }
+        });
+        return el;
+      }
 
-function editCard(el, c) {
-  if ($('.edit', el)) return;
-  const form = document.createElement('form');
-  form.className = 'edit';
-  form.style.flexBasis = '100%';
-  form.innerHTML = `<label>Top line (artist or show)<input name="title" value="${esc(c.title)}"></label>
+      function editCard(el, c) {
+        if ($('.edit', el)) return;
+        const form = document.createElement('form');
+        form.className = 'edit';
+        form.style.flexBasis = '100%';
+        form.innerHTML = `<label>Top line (artist or show)<input name="title" value="${esc(c.title)}"></label>
     <label>Second line (album or episode)<input name="subtitle" value="${esc(c.subtitle)}"></label>
     <label>${c.kind === 'episode' ? 'Description' : 'Track list, one per line'}<textarea name="tracks">${esc(c.tracks.join('\n'))}</textarea></label>
+    <p class="hint">Your changes are kept for 30 days, then the card goes back to what Spotify says. Print it before then.</p>
     <div class="row"><button class="primary">Save</button><button type="button" class="small">Cancel</button></div>`;
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = new FormData(form);
-    const tracks = c.kind === 'episode' ? [f.get('tracks')] : f.get('tracks').split('\n').map((t) => t.trim()).filter(Boolean);
-    try {
-      await api('PATCH', `/api/cards/${c.id}`, {title: f.get('title'), subtitle: f.get('subtitle'), tracks});
-      loadCards();
-    } catch (err) {
-      toast(err.message);
-    }
-  });
-  $('button[type=button]', form).addEventListener('click', () => form.remove());
-  el.append(form);
-}
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const f = new FormData(form);
+          const tracks =
+            c.kind === 'episode'
+              ? [f.get('tracks')]
+              : f
+                  .get('tracks')
+                  .split('\n')
+                  .map((t) => t.trim())
+                  .filter(Boolean);
+          try {
+            await api('PATCH', `/api/cards/${c.id}`, {
+              title: f.get('title'),
+              subtitle: f.get('subtitle'),
+              tracks,
+            });
+            loadCards();
+          } catch (err) {
+            toast(err.message);
+          }
+        });
+        $('button[type=button]', form).addEventListener('click', () =>
+          form.remove()
+        );
+        el.append(form);
+      }
 
-function updateBar() {
-  const onCards = $('#cards').classList.contains('on');
-  $('#print-bar').classList.toggle('on', onCards && selected.size > 0);
-  const sheets = Math.ceil(selected.size / 3);
-  $('#print-count').textContent = `${selected.size} card${selected.size === 1 ? '' : 's'} · ${sheets} sheet${sheets === 1 ? '' : 's'}`;
-}
+      function updateBar() {
+        const onCards = $('#cards').classList.contains('on');
+        $('#print-bar').classList.toggle('on', onCards && selected.size > 0);
+        const sheets = Math.ceil(selected.size / 3);
+        $('#print-count').textContent =
+          `${selected.size} card${selected.size === 1 ? '' : 's'} · ${sheets} sheet${sheets === 1 ? '' : 's'}`;
+      }
 
-$('#print').addEventListener('click', async () => {
-  // Open the window first: browsers only allow it straight from a tap
-  const win = window.open('about:blank', '_blank');
-  try {
-    const {url} = await api('POST', '/api/print', {ids: [...selected]});
-    if (win) win.location = url; else location.href = url;
-    selected.clear();
-    loadCards();
-    toast('Print at 100% (actual size), not "fit to page"', 6000);
-  } catch (err) {
-    win?.close();
-    toast(err.message);
-  }
-});
+      $('#print').addEventListener('click', async () => {
+        // Open the window first: browsers only allow it straight from a tap
+        const win = window.open('about:blank', '_blank');
+        try {
+          const { url } = await api('POST', '/api/print', {
+            ids: [...selected],
+          });
+          if (win) win.location = url;
+          else location.href = url;
+          selected.clear();
+          loadCards();
+          toast('Print at 100% (actual size), not "fit to page"', 6000);
+        } catch (err) {
+          win?.close();
+          toast(err.message);
+        }
+      });
 
-// --- settings ---
-async function loadSettings() {
-  try {
-    const s = await api('GET', '/api/settings');
-    $('#spotify-state').textContent = s.spotify ? `Connected (client ID ${s.client_id}). Enter new details to change them.` : 'Not set up yet.';
-  } catch (err) {
-    toast(err.message);
-  }
-}
-$('#settings-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    await api('POST', '/api/settings', {client_id: $('#client_id').value, client_secret: $('#client_secret').value});
-    $('#client_secret').value = '';
-    toast('Spotify connected');
-    loadSettings();
-  } catch (err) {
-    toast(err.message, 5000);
-  }
-});
-$('#import-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = $('button', e.target);
-  btn.disabled = true;
-  toast('Importing…', 60000);
-  try {
-    const r = await api('POST', '/api/cards', {link: $('#import-link').value, import: true});
-    toast(`${r.playlist}: added ${r.added}, skipped ${r.skipped} already on the list`, 6000);
-  } catch (err) {
-    toast(err.message, 5000);
-  }
-  btn.disabled = false;
-});
+      // --- settings ---
+      async function loadSettings() {
+        try {
+          const s = await api('GET', '/api/settings');
+          $('#spotify-state').textContent = s.spotify
+            ? `Connected (client ID ${s.client_id}). Enter new details to change them.`
+            : 'Not set up yet.';
+        } catch (err) {
+          toast(err.message);
+        }
+      }
+      $('#settings-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await api('POST', '/api/settings', {
+            client_id: $('#client_id').value,
+            client_secret: $('#client_secret').value,
+          });
+          $('#client_secret').value = '';
+          toast('Spotify connected');
+          loadSettings();
+        } catch (err) {
+          toast(err.message, 5000);
+        }
+      });
+      $('#import-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = $('button', e.target);
+        btn.disabled = true;
+        toast('Importing…', 60000);
+        try {
+          const r = await api('POST', '/api/cards', {
+            link: $('#import-link').value,
+            import: true,
+          });
+          toast(
+            `${r.playlist}: added ${r.added}, skipped ${r.skipped} already on the list`,
+            6000
+          );
+        } catch (err) {
+          toast(err.message, 5000);
+        }
+        btn.disabled = false;
+      });
 
-// Arrived from the share-sheet shortcut (/add?link=...)
-if (location.hash.startsWith('#added-')) { show('cards'); toast('Added'); }
-else if (location.hash.startsWith('#error-')) toast(decodeURIComponent(location.hash.slice(7)), 6000);
-history.replaceState(null, '', '/');
-</script>
-</body>
+      // Arrived from the share-sheet shortcut (/add?link=...)
+      if (location.hash.startsWith('#added-')) {
+        show('cards');
+        toast('Added');
+      } else if (location.hash.startsWith('#error-'))
+        toast(decodeURIComponent(location.hash.slice(7)), 6000);
+      history.replaceState(null, '', '/');
+    </script>
+  </body>
 </html>

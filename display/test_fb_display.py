@@ -501,5 +501,23 @@ class InstrumentTest(unittest.TestCase):
         self.assertIsNone(data.previous_track)
 
 
+class LogFileTest(unittest.TestCase):
+    def tearDown(self):
+        sys.modules.pop("sonos_settings", None)
+
+    def test_old_settings_log_file_is_ignored(self):
+        settings = types.ModuleType("sonos_settings")
+        settings.log_file = "~/music-screen-api.log"
+        sys.modules["sonos_settings"] = settings
+        run_screen.quiet_log_file()
+        self.assertIsNone(settings.log_file)
+
+    def test_settings_without_log_file_are_left_alone(self):
+        settings = types.ModuleType("sonos_settings")
+        sys.modules["sonos_settings"] = settings
+        run_screen.quiet_log_file()
+        self.assertFalse(hasattr(settings, "log_file"))
+
+
 if __name__ == "__main__":
     sys.exit(unittest.main())

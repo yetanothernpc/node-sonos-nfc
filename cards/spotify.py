@@ -8,7 +8,6 @@ import asyncio
 import base64
 import re
 import time
-import urllib.parse
 
 import aiohttp
 
@@ -241,11 +240,8 @@ class Spotify:
 
 
 async def resolve_short_link(url, session):
-    """spotify.link/... -> the open.spotify.com link it redirects to."""
-    async with session.get(url, allow_redirects=True) as response:
+    """spotify.link/... -> the open.spotify.com link it redirects to (only the redirect is
+    followed: reading Spotify's web pages would be scraping, which Spotify's terms forbid)."""
+    async with session.head(url, allow_redirects=True) as response:
         final = str(response.url)
-        if parse_link(final):
-            return final
-        text = await response.text()
-    found = _LINK.search(urllib.parse.unquote(text))
-    return found.group(0) if found else None
+    return final if parse_link(final) else None

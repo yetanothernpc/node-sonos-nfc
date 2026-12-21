@@ -48,7 +48,10 @@ Everything below is new, and described in full in [docs/jukebox.md](docs/jukebox
 - **`deploy/`:** one-command installer (`sudo deploy/install.sh`), systemd services that restart
   themselves, a health check every 2 minutes that repairs stuck parts, a hardware watchdog, and
   nightly updates that roll back automatically if the jukebox isn't healthy afterwards.
-- **Tests:** Python tests for the controls and display, more JavaScript tests, and a shellcheck
+- **`cards/`:** a card maker web app on the home network (port 8090). Find music on Spotify,
+  edit the text, and print A4 sheets of fold-over cards with the artwork on one side and the
+  artist, album and track list on the other. Writing cards with the jukebox's reader is next.
+- **Tests:** Python tests for the controls, display and card maker, more JavaScript tests, and a shellcheck
   run, all in CI.
 
 # Background

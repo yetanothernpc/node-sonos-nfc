@@ -38,13 +38,14 @@ def load_settings(path):
 
 
 class CardMaker:
-    def __init__(self, state_dir, settings, spotify_factory=spotify.Spotify, http=None):
+    def __init__(self, state_dir, settings, spotify_factory=spotify.Spotify, http=None,
+                 clock=None):
         self.dir = os.path.join(state_dir, "cards")
         self.art_dir = os.path.join(self.dir, "art")
         os.makedirs(self.art_dir, exist_ok=True)
         self.credentials_file = os.path.join(state_dir, "spotify.json")
         self.settings = settings
-        self.store = Store(os.path.join(self.dir, "cards.db"))
+        self.store = Store(os.path.join(self.dir, "cards.db"), **({"clock": clock} if clock else {}))
         self.spotify_factory = spotify_factory
         self.http = http  # aiohttp session for artwork and short links
         self.spotify = None
@@ -67,7 +68,11 @@ class CardMaker:
             raise spotify.SpotifyError("Enter both the client ID and the client secret")
         candidate = self.spotify_factory(client_id, client_secret,
                                          market=self.settings.get("market"))
-        await candidate._get_token()  # pylint: disable=protected-access  # checks they work
+        try:
+            await candidate._get_token()  # pylint: disable=protected-access  # checks they work
+        except BaseException:
+            await candidate.close()
+            raise
         tmp = self.credentials_file + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -88,12 +93,12 @@ class CardMaker:
     def art_path(self, card_id):
         return os.path.join(self.art_dir, "%d.jpg" % card_id)
 
-    async def fetch_art(self, card):
-        path = self.art_path(card["id"])
-        if not card.get("art_url") or self.http is None:
+    async def fetch_art(self, card_id, art_url):
+        path = self.art_path(card_id)
+        if not art_url or self.http is None:
             return
         try:
-            async with self.http.get(card["art_url"]) as response:
+            async with self.http.get(art_url) as response:
                 if response.status != 200:
                     raise OSError("HTTP %d" % response.status)
                 data = await response.read()
@@ -102,7 +107,56 @@ class CardMaker:
             image.save(tmp, "JPEG", quality=92)
             os.replace(tmp, path)
         except Exception as err:  # pylint: disable=broad-except
-            LOG.warning("Couldn't fetch the picture for card %d: %s", card["id"], err)
+            LOG.warning("Couldn't fetch the picture for card %d: %s", card_id, err)
+
+    async def refresh(self, card_id):
+        """Fetch Spotify's details for a card into the temporary cache."""
+        card = self.store.get(card_id)
+        if card is None:
+            return None
+        kind, spotify_id = spotify.parse_link(card["uri"])
+        details = await self.need_spotify().card(kind, spotify_id)
+        self.store.save_details(card_id, details)
+        await self.fetch_art(card_id, details.get("art_url"))
+        return self.store.get(card_id)
+
+    async def with_details(self, cards):
+        """Fill in details missing from the cache, a few at a time."""
+        missing = [c["id"] for c in cards if not c["has_details"]]
+        if missing and self.spotify is not None:
+            limit = asyncio.Semaphore(4)
+
+            async def one(card_id):
+                async with limit:
+                    try:
+                        await self.refresh(card_id)
+                    except spotify.SpotifyError as err:
+                        LOG.warning("Couldn't fetch card %d from Spotify: %s", card_id, err)
+
+            await asyncio.gather(*(one(i) for i in missing))
+            cards = [self.store.get(c["id"]) for c in cards]
+        return [c for c in cards if c]
+
+    def expire(self):
+        """Delete Spotify's data that has been kept as long as allowed."""
+        expired = self.store.expired_details()
+        self.store.drop_details(expired)
+        for card_id in expired:
+            self._remove_art(card_id)
+        # artwork with nothing left referring to it (e.g. after a crash)
+        cached = {c["id"] for c in self.store.all() if c["has_details"]}
+        for name in os.listdir(self.art_dir):
+            stem = name.split(".")[0]
+            if not stem.isdigit() or int(stem) not in cached:
+                self._remove_art(None, os.path.join(self.art_dir, name))
+        if expired:
+            LOG.info("Deleted cached Spotify data for %d card(s)", len(expired))
+
+    def _remove_art(self, card_id, path=None):
+        try:
+            os.remove(path or self.art_path(card_id))
+        except OSError:
+            pass
 
     async def resolve(self, text):
         """(kind, id) from whatever was pasted or shared."""
@@ -120,48 +174,49 @@ class CardMaker:
                                        "Share → Copy link")
         return found
 
-    async def add(self, text):
-        kind, spotify_id = await self.resolve(text)
+    async def _add_uri(self, kind, spotify_id):
         details = await self.need_spotify().card(kind, spotify_id)
         duplicate = bool(self.store.find_uri(details["uri"]))
-        card = self.store.add(details)
-        await self.fetch_art(card)
-        return card, duplicate
+        card_id = self.store.add(details["kind"], details["uri"])
+        self.store.save_details(card_id, details)
+        await self.fetch_art(card_id, details.get("art_url"))
+        return self.store.get(card_id), duplicate
+
+    async def add(self, text):
+        return await self._add_uri(*await self.resolve(text))
 
     async def import_playlist(self, text):
         kind, spotify_id = await self.resolve(text)
         if kind != "playlist":
             raise spotify.SpotifyError("That isn't a playlist link")
-        client = self.need_spotify()
-        name, uris = await client.playlist_items(spotify_id)
-        added, skipped = [], 0
+        name, uris = await self.need_spotify().playlist_items(spotify_id)
+        added, skipped = 0, 0
         for uri in uris:
             if self.store.find_uri(uri):
                 skipped += 1  # already a card: importing again adds only the new ones
                 continue
-            item_kind, item_id = spotify.parse_link(uri)
             try:
-                card = self.store.add(await client.card(item_kind, item_id))
+                await self._add_uri(*spotify.parse_link(uri))
+                added += 1
             except spotify.SpotifyError as err:
                 LOG.warning("Skipping %s from the playlist: %s", uri, err)
-                continue
-            await self.fetch_art(card)
-            added.append(card)
         return name, added, skipped
 
     async def make_album(self, card_id):
         card = self.store.get(card_id)
-        if card is None or not card.get("album_uri"):
+        if card is not None and card["kind"] == "track" and not card["album_uri"]:
+            card = await self.refresh(card_id)
+        if card is None or card["kind"] != "track" or not card["album_uri"]:
             raise spotify.SpotifyError("Only a track card can become its album")
-        kind, spotify_id = spotify.parse_link(card["album_uri"])
-        card = self.store.replace_music(card_id, await self.need_spotify().card(kind, spotify_id))
-        await self.fetch_art(card)
-        return card
+        album_uri = card["album_uri"]
+        self.store.set_music(card_id, "album", album_uri)
+        self._remove_art(card_id)
+        return await self.refresh(card_id)
 
-    def sheet_cards(self, card_ids):
-        """The cards to print, read here: SQLite is only used from the event loop's thread."""
-        cards = [self.store.get(i) for i in card_ids]
-        return [dict(c, art=self.art_path(c["id"])) for c in cards if c]
+    async def sheet_cards(self, card_ids):
+        """The cards to print, with fresh-enough details. SQLite stays on this thread."""
+        cards = await self.with_details([c for c in map(self.store.get, card_ids) if c])
+        return [dict(c, art=self.art_path(c["id"])) for c in cards]
 
     @staticmethod
     def render_sheet(cards):
@@ -172,7 +227,7 @@ class CardMaker:
 
 def card_json(card):
     return {k: card[k] for k in ("id", "kind", "uri", "title", "subtitle", "tracks", "status",
-                                 "number", "album_uri")}
+                                 "number", "album_uri", "has_details", "edited")}
 
 
 def make_app(maker):
@@ -227,7 +282,9 @@ def make_app(maker):
 
     @routes.get("/api/cards")
     async def list_cards(_request):
-        return web.json_response({"cards": [card_json(c) for c in maker.store.all()]})
+        maker.expire()
+        cards = await maker.with_details(maker.store.all())
+        return web.json_response({"cards": [card_json(c) for c in cards]})
 
     @routes.post("/api/cards")
     async def add_card(request):
@@ -235,7 +292,7 @@ def make_app(maker):
         try:
             if body.get("import"):
                 name, added, skipped = await maker.import_playlist(body.get("link", ""))
-                return web.json_response({"playlist": name, "added": len(added),
+                return web.json_response({"playlist": name, "added": added,
                                           "skipped": skipped})
             card, duplicate = await maker.add(body.get("link") or body.get("uri") or "")
         except spotify.SpotifyError as err:
@@ -255,11 +312,19 @@ def make_app(maker):
     async def edit_card(request):
         body = await request.json()
         number = card_id(request)
-        if "status" in body:
-            maker.store.set_status(number, body["status"])
-        card = maker.store.update(number, body)
+        card = maker.store.get(number)
         if card is None:
             return error("No such card", 404)
+        if "status" in body:
+            maker.store.set_status(number, body["status"])
+        if any(k in body for k in ("title", "subtitle", "tracks")):
+            try:
+                if not card["has_details"]:
+                    await maker.refresh(number)
+            except spotify.SpotifyError as err:
+                return error(str(err))
+            maker.store.edit_details(number, body)
+        card = maker.store.get(number)
         return web.json_response({"card": card_json(card)})
 
     @routes.post("/api/cards/{id}/album")
@@ -302,7 +367,7 @@ def make_app(maker):
             ids = [int(i) for i in request.query.get("ids", "").split(",") if i]
         except ValueError as err:
             raise web.HTTPBadRequest() from err
-        cards = maker.sheet_cards(ids)
+        cards = await maker.sheet_cards(ids)
         pdf = await asyncio.get_running_loop().run_in_executor(None, maker.render_sheet, cards)
         return web.Response(body=pdf, content_type="application/pdf",
                             headers={"Content-Disposition": 'inline; filename="cards.pdf"'})
@@ -324,9 +389,19 @@ async def run(state_dir, settings_file):
         await web.TCPSite(runner, "0.0.0.0", int(settings["port"])).start()
         LOG.info("Card maker on port %s%s", settings["port"],
                  "" if maker.spotify else " (add Spotify credentials in Settings)")
+        async def expire_hourly():
+            while True:
+                try:
+                    maker.expire()
+                except Exception:  # pylint: disable=broad-except
+                    LOG.exception("Couldn't clear old Spotify data")
+                await asyncio.sleep(3600)
+
+        expiry = asyncio.ensure_future(expire_hourly())
         try:
             await asyncio.Event().wait()
         finally:
+            expiry.cancel()
             if maker.spotify is not None:
                 await maker.spotify.close()
             await runner.cleanup()
