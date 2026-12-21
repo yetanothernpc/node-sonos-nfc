@@ -203,6 +203,23 @@ class CardMakerTest(AppTestCase):
         self.assertEqual(r.status, 400)
         self.assertFalse(os.path.exists(self.maker.credentials_file))
 
+    async def test_credentials_can_be_written_to_the_file_by_hand(self):
+        self.assertFalse((await (await self.client.get("/status")).json())["spotify"])
+        with open(self.maker.credentials_file, "w", encoding="utf-8") as f:
+            json.dump({"client_id": "id", "client_secret": "secret"}, f)
+        self.assertTrue((await (await self.client.get("/status")).json())["spotify"])
+        card = await self.add("spotify:album:" + ALBUM_ID)
+        self.assertEqual(card["subtitle"], "Songs for Rainy Days")
+        # changed by hand again: the new ones are used
+        with open(self.maker.credentials_file, "w", encoding="utf-8") as f:
+            json.dump({"client_id": "id", "client_secret": "nope"}, f)
+        r = await self.client.post("/api/cards", json={"link": "spotify:track:" + TRACK_ID})
+        self.assertEqual(r.status, 400)
+        # a half-finished file is ignored rather than crashing
+        with open(self.maker.credentials_file, "w", encoding="utf-8") as f:
+            f.write('{"client_id": "id"')
+        self.assertFalse((await (await self.client.get("/status")).json())["spotify"])
+
     async def test_credentials_are_saved_privately_and_not_shown(self):
         await self.connect()
         self.assertEqual(os.stat(self.maker.credentials_file).st_mode & 0o777, 0o600)

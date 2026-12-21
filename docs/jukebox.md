@@ -258,12 +258,23 @@ The card maker looks music up with Spotify's Web API, so it needs a free Spotify
    (`/var/lib/jukebox/spotify.json`, readable only by the jukebox user). The page never shows
    the secret again.
 
+Or write that file yourself over SSH, as the jukebox user (no `sudo`), starting from
+`deploy/spotify.json.example`:
+
+```bash
+install -m 600 deploy/spotify.json.example /var/lib/jukebox/spotify.json
+nano /var/lib/jukebox/spotify.json
+```
+
+The card maker notices the change by itself; no restart is needed. If the keys are wrong, adding
+a card says so. The file is outside the git checkout, so updates never touch it.
+
 An app that isn't used for 90 days may be paused by Spotify; turn it back on in the dashboard.
 
 ### What it keeps
 
-To stay within Spotify's developer terms, the card maker keeps only each card's link, number
-and progress for good. Names, track lists and artwork are a short-lived cache: refreshed from
+To stay within Spotify's developer terms, the card maker keeps only each card's link, print
+order and progress for good. Names, track lists and artwork are a short-lived cache: refreshed from
 Spotify after a week, and dropped a day after a card is written (a card you edited keeps its
 text for 30 days after the last edit). If it's needed again, it is fetched again. Spotify web
 pages are never

@@ -71,14 +71,41 @@ class CardMaker:
 
     # --- Spotify credentials ---
 
+    def _credentials_stamp(self):
+        try:
+            info = os.stat(self.credentials_file)
+            return (info.st_mtime_ns, info.st_size)
+        except OSError:
+            return None
+
     def _load_credentials(self):
+        """Read spotify.json: written by the Settings page, or by hand."""
+        self._stamp = self._credentials_stamp()
         try:
             with open(self.credentials_file, encoding="utf-8") as f:
                 creds = json.load(f)
-            self.spotify = self.spotify_factory(creds["client_id"], creds["client_secret"],
+            client_id = str(creds["client_id"]).strip()
+            client_secret = str(creds["client_secret"]).strip()
+            if not client_id or not client_secret:
+                raise ValueError("empty")
+            self.spotify = self.spotify_factory(client_id, client_secret,
                                                 market=self.settings.get("market"))
-        except (OSError, ValueError, KeyError, TypeError):
+        except OSError:
             self.spotify = None
+        except (ValueError, KeyError, TypeError, AttributeError) as err:
+            LOG.warning("%s needs a client_id and a client_secret (%s)", self.credentials_file,
+                        err)
+            self.spotify = None
+
+    def check_credentials_file(self):
+        """Pick up spotify.json if it was edited by hand since it was read."""
+        if self._credentials_stamp() == self._stamp:
+            return
+        old = self.spotify
+        self._load_credentials()
+        LOG.info("Read new Spotify credentials from %s", self.credentials_file)
+        if old is not None:
+            asyncio.ensure_future(old.close())
 
     async def save_credentials(self, client_id, client_secret):
         client_id, client_secret = (client_id or "").strip(), (client_secret or "").strip()
@@ -96,11 +123,13 @@ class CardMaker:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"client_id": client_id, "client_secret": client_secret}, f)
         os.replace(tmp, self.credentials_file)
+        self._stamp = self._credentials_stamp()
         if self.spotify is not None:
             await self.spotify.close()
         self.spotify = candidate
 
     def need_spotify(self):
+        self.check_credentials_file()
         if self.spotify is None:
             raise spotify.SpotifyError("Add your Spotify app's client ID and secret in Settings "
                                        "first")
@@ -140,6 +169,7 @@ class CardMaker:
 
     async def with_details(self, cards):
         """Fill in details missing from the cache, a few at a time."""
+        self.check_credentials_file()
         missing = [c["id"] for c in cards if not c["has_details"]]
         if missing and self.spotify is not None:
             limit = asyncio.Semaphore(4)
@@ -274,10 +304,12 @@ def make_app(maker):
 
     @routes.get("/status")
     async def status(_request):
+        maker.check_credentials_file()
         return web.json_response({"ok": True, "spotify": maker.spotify is not None})
 
     @routes.get("/api/settings")
     async def get_settings(_request):
+        maker.check_credentials_file()
         client_id = getattr(maker.spotify, "client_id", "") or ""
         return web.json_response({
             "spotify": maker.spotify is not None,
@@ -454,8 +486,9 @@ async def run(state_dir, settings_file):
         runner = web.AppRunner(make_app(maker), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", int(settings["port"])).start()
-        LOG.info("Card maker on port %s%s", settings["port"],
-                 "" if maker.spotify else " (add Spotify credentials in Settings)")
+        LOG.info("Card maker on port %s%s", settings["port"], "" if maker.spotify else
+                 " (add Spotify credentials in Settings, or in %s)" % maker.credentials_file)
+
         async def expire_hourly():
             while True:
                 try:
