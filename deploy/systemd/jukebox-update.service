@@ -1,0 +1,12 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+[Unit]
+Description=Update the jukebox software, rolling back if it breaks
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=@APP_DIR@/deploy/update.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=45min

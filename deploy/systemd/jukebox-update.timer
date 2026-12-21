@@ -1,0 +1,12 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+[Unit]
+Description=Update the jukebox software nightly
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=1h
+# Catch up if the Pi was off at that time
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,29 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+# Runs music-screen-api full screen on a bare X server: no desktop, so far less memory
+[Unit]
+Description=Jukebox album art display (music-screen-api)
+Wants=sonos-http-api.service
+After=sonos-http-api.service systemd-user-sessions.service
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+WorkingDirectory=@SCREEN_DIR@
+# -s 0 -dpms: never blank the screen (music-screen-api turns the backlight off itself)
+ExecStart=/usr/bin/xinit /usr/bin/python3 @SCREEN_DIR@/go_sonos_highres.py -- :0 vt1 -keeptty -nocursor -nolisten tcp -s 0 -dpms
+Restart=always
+RestartSec=5
+RestartSteps=5
+RestartMaxDelaySec=60
+MemoryHigh=200M
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target

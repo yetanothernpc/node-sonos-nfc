@@ -14,6 +14,12 @@ Going forward, maybe I (and who knows, others?) can add additional features beyo
 
 For those parents out there with Sonos and kids, let me just say that this thing is a hit with kids at least as young 4.
 
+# Raspberry Pi jukebox
+
+To build a complete jukebox, with album art on a HyperPixel screen, buttons and a volume knob,
+that installs with one command, heals itself and updates itself, see
+[docs/jukebox.md](docs/jukebox.md). The rest of this README covers the NFC program on its own.
+
 # Install
 
 ## You need a computer

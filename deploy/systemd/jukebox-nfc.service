@@ -1,0 +1,32 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+[Unit]
+Description=Jukebox NFC card reader
+Wants=pcscd.socket sonos-http-api.service
+After=pcscd.socket sonos-http-api.service network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+WorkingDirectory=@APP_DIR@
+# The card reader library locks up if pcscd isn't there, so wait until it is (pcscd.socket
+# normally provides it at boot)
+ExecStartPre=/bin/sh -c 'for i in $$(seq 30); do [ -S /run/pcscd/pcscd.comm ] && exit 0; sleep 1; done; echo "pcscd is not running"; exit 1'
+ExecStart=@NODE@ --max-old-space-size=48 index.js
+Environment=NODE_ENV=production
+Environment=JUKEBOX_STATE_DIR=/var/lib/jukebox
+Environment=JUKEBOX_RUNTIME_DIR=/run/jukebox
+StateDirectory=jukebox
+# Restarted if the program stops responding for a minute
+WatchdogSec=60
+NotifyAccess=all
+Restart=always
+RestartSec=3
+RestartSteps=5
+RestartMaxDelaySec=60
+# Exit code 78 means a mistake in usersettings.json: restarting won't fix that
+RestartPreventExitStatus=78
+MemoryHigh=96M
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target
