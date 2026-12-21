@@ -111,9 +111,12 @@ class Store:
         self.db.execute("DELETE FROM cards WHERE id = ?", (card_id,))
         self.db.commit()
 
+    def next_number(self):
+        return (self.db.execute("SELECT MAX(number) FROM cards").fetchone()[0] or 0) + 1
+
     def mark_printed(self, card_ids):
         """Give cards that don't have one yet the next numbers, in the order given."""
-        next_number = (self.db.execute("SELECT MAX(number) FROM cards").fetchone()[0] or 0) + 1
+        next_number = self.next_number()
         now = self.clock()
         for card_id in card_ids:
             card = self.get(card_id)

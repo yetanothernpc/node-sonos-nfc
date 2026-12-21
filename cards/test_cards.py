@@ -274,6 +274,23 @@ class CardMakerTest(AppTestCase):
         self.assertEqual([r["kind"] for r in results], ["album", "track", "episode"])
         self.assertTrue(results[0]["thumb"].endswith("-small.jpg"))
 
+    async def test_preview_changes_nothing_and_shows_the_numbers_print_would_give(self):
+        await self.connect()
+        old = await self.add("spotify:track:" + TRACK_ID)
+        await self.client.post("/api/print", json={"ids": [old["id"]]})  # becomes #1
+        first = await self.add("spotify:album:" + ALBUM_ID)
+        second = await self.add("spotify:episode:" + EPISODE_ID)
+        sheet = await self.maker.sheet_cards([first["id"], second["id"]])
+        self.assertEqual([c["number"] for c in sheet], [2, 3])
+        pdf = await self.client.get("/sheet.pdf?ids=%d,%d" % (second["id"], first["id"]))
+        self.assertTrue((await pdf.read()).startswith(b"%PDF"))
+        for card in (first, second):
+            stored = self.maker.store.get(card["id"])
+            self.assertEqual((stored["status"], stored["number"]), ("new", None))
+        await self.client.post("/api/print", json={"ids": [second["id"], first["id"]]})
+        self.assertEqual(self.maker.store.get(first["id"])["number"], 2)  # as previewed
+        self.assertEqual(self.maker.store.get(second["id"])["number"], 3)
+
     async def test_edit_print_numbers_and_pdf(self):
         await self.connect()
         first = await self.add("spotify:album:" + ALBUM_ID)

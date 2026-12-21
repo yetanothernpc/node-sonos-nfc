@@ -232,9 +232,17 @@ class CardMaker:
         return await self.refresh(card_id)
 
     async def sheet_cards(self, card_ids):
-        """The cards to print, with fresh-enough details. SQLite stays on this thread."""
+        """The cards to print, with fresh-enough details. SQLite stays on this thread.
+        Cards not printed yet show the numbers Print would give them, so a preview matches."""
         cards = await self.with_details([c for c in map(self.store.get, card_ids) if c])
-        return [dict(c, art=self.art_path(c["id"])) for c in cards]
+        next_number = self.store.next_number()
+        sheet = []
+        for card in cards:
+            if card["number"] is None:
+                card = dict(card, number=next_number)
+                next_number += 1
+            sheet.append(dict(card, art=self.art_path(card["id"])))
+        return sheet
 
     @staticmethod
     def render_sheet(cards):
@@ -385,7 +393,7 @@ def make_app(maker):
             ids = [int(i) for i in request.query.get("ids", "").split(",") if i]
         except ValueError as err:
             raise web.HTTPBadRequest() from err
-        cards = await maker.sheet_cards(ids)
+        cards = await maker.sheet_cards(sorted(ids))
         pdf = await asyncio.get_running_loop().run_in_executor(None, maker.render_sheet, cards)
         return web.Response(body=pdf, content_type="application/pdf",
                             headers={"Content-Disposition": 'inline; filename="cards.pdf"'})

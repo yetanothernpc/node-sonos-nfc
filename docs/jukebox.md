@@ -213,7 +213,8 @@ your home, and nothing in it needs to be.
    Spotify app.
 2. **Check and edit.** Fix any names that are too long or too grown-up. Edits are kept for 30
    days.
-3. **Print.** Tick up to six cards per page and press Print. You get an A4 PDF: print it at
+3. **Print.** Tick the cards and press **Preview** to check the sheet without changing
+   anything, then **Print**. You get an A4 PDF: print it at
    **100% / actual size**, not "fit to page". Each card is a square of art and a square of text
    with a fold between them; cut along the corner marks, fold, and laminate. Cards are numbered
    in print order.

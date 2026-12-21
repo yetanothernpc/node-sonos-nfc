@@ -321,7 +321,10 @@
     </main>
     <div id="print-bar" class="bar">
       <span id="print-count"></span>
-      <button id="print" class="primary">Print</button>
+      <span class="row">
+        <button id="preview" class="small">Preview</button>
+        <button id="print" class="primary">Print</button>
+      </span>
     </div>
     <div id="toast"></div>
 
@@ -572,6 +575,12 @@
           `${selected.size} card${selected.size === 1 ? '' : 's'} · ${sheets} sheet${sheets === 1 ? '' : 's'}`;
       }
 
+      // Opens the PDF without marking anything printed
+      $('#preview').addEventListener('click', () => {
+        const ids = [...selected].sort((a, b) => a - b).join(',');
+        window.open(`/sheet.pdf?ids=${ids}`, '_blank');
+        toast('Just a preview: nothing is marked as printed', 4000);
+      });
       $('#print').addEventListener('click', async () => {
         // Open the window first: browsers only allow it straight from a tap
         const win = window.open('about:blank', '_blank');
