@@ -249,17 +249,30 @@ class CardWriter:
 class Dispatcher:
     """Runs Sonos requests on a background thread. Presses are queued (at most a few: mashing a
     button while Sonos is unreachable shouldn't skip ten tracks later); knob turns are added up
-    so a fast spin becomes a single volume change."""
+    so a fast spin becomes a single volume change.
 
-    def __init__(self, sonos, volume_step=2, max_volume=100, max_queued=4, card_writer=None):
+    Volume changes go out at most every VOLUME_EVERY_S, and only every RETRY_AFTER_S after one
+    fails, so a knob that misbehaves can't flood Sonos with requests."""
+
+    VOLUME_EVERY_S = 0.2
+    RETRY_AFTER_S = 2.0
+    REPEAT_WARNING_EVERY_S = 60
+
+    def __init__(self, sonos, volume_step=2, max_volume=100, max_queued=4, card_writer=None,
+                 clock=time.monotonic):
         self.sonos = sonos
         self.card_writer = card_writer
         self.volume_step = volume_step
         self.max_volume = max_volume
+        self.clock = clock
         self._cv = threading.Condition()
         self._presses = collections.deque(maxlen=max_queued)
         self._volume = 0
+        self._volume_at = 0  # when the next volume change may go out
         self._stop = False
+        self._last_error = None
+        self._last_error_at = 0
+        self._repeats = 0
 
     def press(self, action):
         with self._cv:
@@ -285,15 +298,21 @@ class Dispatcher:
 
     def _next_job(self):
         with self._cv:
-            while not self._stop and not self._presses and not self._volume:
-                self._cv.wait()
-            if self._stop:
-                return None
-            if self._presses:
-                return ("press", self._presses.popleft())
-            delta = max(-30, min(30, self._volume))
-            self._volume -= delta
-            return ("volume", delta)
+            while True:
+                if self._stop:
+                    return None
+                if self._presses:
+                    return ("press", self._presses.popleft())
+                if not self._volume:
+                    self._cv.wait()
+                    continue
+                wait = self._volume_at - self.clock()
+                if wait > 0:
+                    self._cv.wait(wait)  # meanwhile, more turns are added up
+                    continue
+                delta = max(-30, min(30, self._volume))
+                self._volume -= delta
+                return ("volume", delta)
 
     def run_once(self):
         """Do one job; False once stopped."""
@@ -301,15 +320,34 @@ class Dispatcher:
         if job is None:
             return False
         kind, value = job
+        failed = True
         try:
             if kind == "press":
                 if not (self.card_writer and self.card_writer.press(value)):
                     self.sonos.get(ACTIONS.get(value) or value)
             else:
                 self.change_volume(value)
+            failed = False
         except (urllib.error.URLError, OSError, ValueError) as err:
-            LOG.warning("Sonos request failed: %s", err)
+            self._warn(err)
+        if kind == "volume":
+            with self._cv:
+                self._volume_at = self.clock() + (
+                    self.RETRY_AFTER_S if failed else self.VOLUME_EVERY_S)
         return True
+
+    def _warn(self, err):
+        """Log a failed request; the same failure again only once a minute, with a count."""
+        message = str(err)
+        now = self.clock()
+        if message == self._last_error and now - self._last_error_at < self.REPEAT_WARNING_EVERY_S:
+            self._repeats += 1
+            return
+        if self._repeats and message == self._last_error:
+            LOG.warning("Sonos request failed: %s (and %d more times)", message, self._repeats)
+        else:
+            LOG.warning("Sonos request failed: %s", message)
+        self._last_error, self._last_error_at, self._repeats = message, now, 0
 
     def change_volume(self, delta):
         if delta > 0 and self.max_volume < 100:
@@ -534,7 +572,16 @@ class Edge:
 
 
 class SeesawEncoder(Device):
-    """Adafruit I2C STEMMA QT rotary encoder (seesaw firmware)."""
+    """Adafruit I2C STEMMA QT rotary encoder (seesaw firmware).
+
+    Reads the knob's position and works out the turn from the last reading, as the prototype
+    did. The encoder's own "movement since last read" register isn't used: on the jukebox it
+    kept reporting a click that never happened, which held the volume at full."""
+
+    # A reading this far from the last one is a garbled read, not a turn...
+    MAX_CLICKS_PER_POLL = 20
+    # ...unless it keeps saying so: then the encoder restarted, so count on from there
+    RESYNC_AFTER = 3
 
     def __init__(self, address, button_pin=24, invert=False, press_action="playpause",
                  seesaw_factory=None):
@@ -545,6 +592,8 @@ class SeesawEncoder(Device):
         self._seesaw_factory = seesaw_factory
         self._seesaw = None
         self._i2c = None
+        self._position = 0
+        self._unlikely = 0
         self._edge = Edge()
 
     def _open(self, bus):
@@ -554,13 +603,28 @@ class SeesawEncoder(Device):
             self._i2c = SMBusI2C(bus)
             self._seesaw = seesaw_class()(self._i2c, addr=self.address)
         self._seesaw.pin_mode(self.button_pin, self._seesaw.INPUT_PULLUP)
-        self._seesaw.encoder_delta()  # discard any movement from before we connected
+        self._position = self._seesaw.encoder_position()  # movement before now doesn't count
+        self._unlikely = 0
         self._edge = Edge()
 
+    def _moved(self):
+        position = self._seesaw.encoder_position()
+        moved = position - self._position
+        if abs(moved) > self.MAX_CLICKS_PER_POLL:
+            self._unlikely += 1
+            if self._unlikely < self.RESYNC_AFTER:
+                return 0  # keep the last good position: the next good read counts from it
+            LOG.info("%s position jumped from %d to %d, counting on from there",
+                     self.name, self._position, position)
+            moved = 0
+        self._unlikely = 0
+        self._position = position
+        return moved
+
     def _poll(self, dispatcher, now):
-        delta = self._seesaw.encoder_delta()
+        moved = self._moved()
         # This encoder counts clockwise as negative
-        clicks = delta if self.invert else -delta
+        clicks = moved if self.invert else -moved
         pressed = not self._seesaw.digital_read(self.button_pin)
         active = False
         if clicks:

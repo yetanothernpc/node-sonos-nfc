@@ -146,6 +146,66 @@ class DispatcherTest(unittest.TestCase):
         drain(d)
         self.assertEqual(sonos.calls, ["volume/-3"])
 
+    def test_volume_changes_are_spaced_out_and_turns_meanwhile_added_up(self):
+        now = [100.0]
+        sonos = FakeSonos()
+        d = jc.Dispatcher(sonos, volume_step=1, clock=lambda: now[0])
+        d.turn(1)
+        d.run_once()
+        d.turn(1)
+        d.turn(1)
+        waits = []
+
+        def wait(timeout=None):
+            waits.append(timeout)
+            now[0] += timeout
+
+        d._cv.wait = wait  # pylint: disable=protected-access
+        d.run_once()
+        self.assertEqual(sonos.calls, ["volume/+1", "volume/+2"])
+        self.assertAlmostEqual(waits[0], jc.Dispatcher.VOLUME_EVERY_S)
+
+    def test_after_a_failure_the_next_volume_change_waits_longer(self):
+        now = [100.0]
+        sonos = mock.Mock()
+        sonos.get.side_effect = [OSError("HTTP Error 500"), {"ok": 1}]
+        d = jc.Dispatcher(sonos, clock=lambda: now[0])
+        d.turn(1)
+        d.run_once()
+        d.turn(1)
+        waits = []
+
+        def wait(timeout=None):
+            waits.append(timeout)
+            now[0] += timeout
+
+        d._cv.wait = wait  # pylint: disable=protected-access
+        d.run_once()
+        self.assertAlmostEqual(waits[0], jc.Dispatcher.RETRY_AFTER_S)
+
+    def test_presses_do_not_wait_behind_volume_changes(self):
+        now = [100.0]
+        sonos = FakeSonos()
+        d = jc.Dispatcher(sonos, clock=lambda: now[0])
+        d.turn(1)
+        d.run_once()
+        d.turn(1)
+        d.press("next")
+        d.run_once()
+        self.assertEqual(sonos.calls[-1], "next")
+
+    def test_the_same_failure_is_logged_once_a_minute(self):
+        now = [100.0]
+        d = jc.Dispatcher(FakeSonos(), clock=lambda: now[0])
+        with self.assertLogs(jc.LOG, "WARNING") as logs:
+            for _ in range(50):
+                d._warn(OSError("HTTP Error 500"))  # pylint: disable=protected-access
+                now[0] += 0.2
+            now[0] += 60
+            d._warn(OSError("HTTP Error 500"))  # pylint: disable=protected-access
+        self.assertEqual(len(logs.output), 2)
+        self.assertIn("and 49 more times", logs.output[1])
+
     def test_a_failed_request_does_not_stop_the_worker(self):
         sonos = mock.Mock()
         sonos.get.side_effect = [OSError("unreachable"), {"ok": 1}]
@@ -388,18 +448,20 @@ class FakeSeesaw:
     INPUT_PULLUP = 2
 
     def __init__(self):
-        self.delta = 0
+        self.position = 0
         self.button_up = True
         self.fail = False
+        self.reads = []  # if set, the next position reads return these instead
 
     def pin_mode(self, pin, mode):
         pass
 
-    def encoder_delta(self):
+    def encoder_position(self):
         if self.fail:
             raise OSError("Remote I/O error")
-        delta, self.delta = self.delta, 0
-        return delta
+        if self.reads:
+            return self.reads.pop(0)
+        return self.position
 
     def digital_read(self, pin):
         return self.button_up
@@ -416,14 +478,14 @@ class SeesawEncoderTest(unittest.TestCase):
     def test_clockwise_turns_volume_up(self):
         enc = self.encoder()
         enc.poll(1, self.d, 0)
-        self.hw.delta = -3  # this encoder counts clockwise as negative
+        self.hw.position -= 3  # this encoder counts clockwise as negative
         self.assertTrue(enc.poll(1, self.d, 0.1))
         self.d.turn.assert_called_once_with(3)
 
     def test_invert(self):
         enc = self.encoder(invert=True)
         enc.poll(1, self.d, 0)
-        self.hw.delta = -3
+        self.hw.position -= 3
         enc.poll(1, self.d, 0.1)
         self.d.turn.assert_called_once_with(-3)
 
@@ -446,10 +508,45 @@ class SeesawEncoderTest(unittest.TestCase):
         self.assertEqual(self.d.press.call_count, 1)
 
     def test_movement_from_before_connecting_is_ignored(self):
-        self.hw.delta = 40
+        self.hw.position = 40
         enc = self.encoder()
         enc.poll(1, self.d, 0)
+        enc.poll(1, self.d, 0.1)
         self.d.turn.assert_not_called()
+
+    def test_a_knob_left_alone_sends_nothing(self):
+        enc = self.encoder()
+        for t in range(100):
+            self.assertFalse(enc.poll(1, self.d, t / 10))
+        self.d.turn.assert_not_called()
+
+    def test_a_garbled_reading_is_not_a_turn(self):
+        enc = self.encoder()
+        enc.poll(1, self.d, 0)
+        self.hw.reads = [-16777216, 0]  # one bad read, then the true position again
+        enc.poll(1, self.d, 0.1)
+        enc.poll(1, self.d, 0.2)
+        self.d.turn.assert_not_called()
+
+    def test_a_turn_after_a_garbled_reading_still_counts(self):
+        enc = self.encoder()
+        enc.poll(1, self.d, 0)
+        self.hw.reads = [99999, -2]
+        enc.poll(1, self.d, 0.1)
+        enc.poll(1, self.d, 0.2)
+        self.d.turn.assert_called_once_with(2)
+
+    def test_after_the_encoder_restarts_it_counts_on_from_its_new_position(self):
+        enc = self.encoder()
+        self.hw.position = 500
+        enc.poll(1, self.d, 0)
+        self.hw.position = 0  # the encoder restarted
+        for t in (0.1, 0.2, 0.3):
+            enc.poll(1, self.d, t)
+        self.d.turn.assert_not_called()
+        self.hw.position = -1
+        enc.poll(1, self.d, 0.4)
+        self.d.turn.assert_called_once_with(1)
 
 
 class FakeBus:
@@ -539,7 +636,7 @@ class ControllerTest(unittest.TestCase):
     def test_finds_bus_and_polls_faster_after_activity(self):
         self.assertEqual(self.controller.step(), 0.04)
         self.assertEqual(self.controller.bus, 11)
-        self.hw.delta = 1
+        self.hw.position = 1
         self.assertEqual(self.controller.step(), 0.01)
         self.now = 5
         self.assertEqual(self.controller.step(), 0.04)

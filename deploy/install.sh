@@ -7,6 +7,7 @@
 # Settings: jukebox.env in the repo folder (created from deploy/jukebox.env.example).
 
 main() {
+  NEEDS_REBOOT=0
   set -euo pipefail
   source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
   [[ $EUID -eq 0 ]] || die "Run with sudo: sudo $0 $*"
@@ -44,6 +45,8 @@ main() {
   fi
   if [[ "$DISPLAY_MODE" == kiosk ]] && systemctl is-active --quiet display-manager; then
     log "Reboot to start the display in kiosk mode: sudo reboot"
+  elif [[ "$NEEDS_REBOOT" == 1 ]]; then
+    log "Reboot to finish setting up: sudo reboot"
   fi
 }
 
@@ -126,6 +129,8 @@ configure_system() {
   systemctl restart systemd-journald || true
   install_file "$system/watchdog.conf" /etc/systemd/system.conf.d/jukebox-watchdog.conf
 
+  enable_memory_limits
+
   # Wi-Fi power saving causes dropouts
   if [[ -d /etc/NetworkManager/conf.d ]]; then
     install_file "$system/wifi-powersave.conf" /etc/NetworkManager/conf.d/jukebox-wifi-powersave.conf
@@ -157,6 +162,18 @@ configure_system() {
     printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' \
       'APT::Periodic::Unattended-Upgrade "1";' >/etc/apt/apt.conf.d/20auto-upgrades
   fi
+}
+
+# Raspberry Pi's kernel starts with memory accounting off (cgroup_disable=memory), so systemd
+# can't apply the services' MemoryHigh/MemoryMax limits. Turn it on; it takes a reboot.
+enable_memory_limits() {
+  local cmdline=/boot/firmware/cmdline.txt
+  [[ -f "$cmdline" ]] || return 0
+  grep -qw 'cgroup_enable=memory' "$cmdline" && return 0
+  cp "$cmdline" "$cmdline.before-jukebox"
+  sed -i '1 s/$/ cgroup_enable=memory/' "$cmdline" # cmdline.txt must stay one line
+  NEEDS_REBOOT=1
+  log "Turned on memory limits for the jukebox services (after the next reboot)"
 }
 
 configure_settings() {
