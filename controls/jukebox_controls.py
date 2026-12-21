@@ -361,31 +361,54 @@ def probe(bus, address):
         return False
 
 
-def find_bus(addresses, smbus_factory=None, devices_glob="/dev/i2c-*"):
+# Addresses none of the supported controls use: if these answer too, the bus is acknowledging
+# everything (e.g. a Pi 4's HDMI display-data bus with no screen plugged in) and is ignored
+DECOY_ADDRESSES = (0x0B, 0x2A, 0x75)
+
+
+def is_display_bus(number, sysfs="/sys/class/i2c-adapter"):
+    """The HDMI display-data (DDC) buses: by name, or by the Pi's HDMI I2C driver."""
+    base = "%s/i2c-%d" % (sysfs, number)
+    try:
+        with open(base + "/name", encoding="utf-8") as f:
+            name = f.read().lower()
+        if "hdmi" in name or "ddc" in name:
+            return True
+    except OSError:
+        pass
+    try:
+        driver = os.path.basename(os.readlink(base + "/device/driver"))
+    except OSError:
+        return False
+    return driver == "brcmstb-i2c"
+
+
+def find_bus(addresses, smbus_factory=None, devices_glob="/dev/i2c-*",
+             sysfs="/sys/class/i2c-adapter"):
     """Return the number of the I2C bus most of `addresses` answer on, or None."""
     if smbus_factory is None:
         import smbus2  # pylint: disable=import-outside-toplevel
 
         smbus_factory = smbus2.SMBus
+    decoys = [a for a in DECOY_ADDRESSES if a not in addresses]
     best, best_hits = None, 0
     for path in sorted(glob.glob(devices_glob), key=lambda p: int(p.rsplit("-", 1)[1])):
         number = int(path.rsplit("-", 1)[1])
-        # Don't poke the HDMI display-data buses
-        try:
-            with open("/sys/class/i2c-adapter/i2c-%d/name" % number, encoding="utf-8") as f:
-                name = f.read().lower()
-            if "hdmi" in name or "ddc" in name:
-                continue
-        except OSError:
-            pass
+        if is_display_bus(number, sysfs):
+            LOG.debug("I2C bus %d: HDMI display bus, skipped", number)
+            continue
         try:
             bus = smbus_factory(number)
         except OSError:
             continue
         try:
-            hits = sum(1 for address in addresses if probe(bus, address))
+            false_hits = sum(1 for address in decoys if probe(bus, address))
+            hits = 0 if false_hits else sum(1 for address in addresses if probe(bus, address))
         finally:
             bus.close()
+        if false_hits:
+            LOG.debug("I2C bus %d answers at every address, skipped", number)
+            continue
         LOG.debug("I2C bus %d: %d of %d devices answer", number, hits, len(addresses))
         if hits > best_hits:
             best, best_hits = number, hits

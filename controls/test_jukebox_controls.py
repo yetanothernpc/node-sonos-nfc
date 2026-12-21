@@ -409,6 +409,40 @@ class FindBusTest(unittest.TestCase):
             )
         self.assertEqual(found, 11)
 
+    def test_skips_a_bus_that_answers_at_every_address(self):
+        # What a Pi 4 does: bus 20 (HDMI, nothing plugged in) acknowledges everything
+        everything = set(range(0x03, 0x78))
+        buses = {20: everything, 21: everything, 22: {0x36, 0x6F, 0x5B}}
+        with tempfile.TemporaryDirectory() as tmp:
+            for n in buses:
+                open(os.path.join(tmp, "i2c-%d" % n), "w").close()
+            found = jc.find_bus(
+                [0x36, 0x6F, 0x5B],
+                smbus_factory=lambda n: FakeBus(buses[n]),
+                devices_glob=os.path.join(tmp, "i2c-*"),
+                sysfs=os.path.join(tmp, "sys"),
+            )
+        self.assertEqual(found, 22)
+
+    def test_skips_the_pis_hdmi_buses(self):
+        buses = {20: {0x36, 0x6F, 0x5B}, 22: {0x36, 0x6F, 0x5B}}
+        with tempfile.TemporaryDirectory() as tmp:
+            for n in buses:
+                open(os.path.join(tmp, "i2c-%d" % n), "w").close()
+            # /sys/class/i2c-adapter/i2c-20/device/driver -> .../brcmstb-i2c
+            device = os.path.join(tmp, "sys", "i2c-20", "device")
+            os.makedirs(device)
+            os.makedirs(os.path.join(tmp, "drivers", "brcmstb-i2c"))
+            os.symlink(os.path.join(tmp, "drivers", "brcmstb-i2c"),
+                       os.path.join(device, "driver"))
+            found = jc.find_bus(
+                [0x36, 0x6F, 0x5B],
+                smbus_factory=lambda n: FakeBus(buses[n]),
+                devices_glob=os.path.join(tmp, "i2c-*"),
+                sysfs=os.path.join(tmp, "sys"),
+            )
+        self.assertEqual(found, 22)
+
     def test_none_when_nothing_answers(self):
         with tempfile.TemporaryDirectory() as tmp:
             open(os.path.join(tmp, "i2c-1"), "w").close()
