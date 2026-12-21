@@ -332,11 +332,17 @@ def make_app(maker):
     async def search(request):
         query = request.query.get("q", "").strip()
         if not query:
-            return web.json_response({"results": []})
+            return web.json_response({"results": [], "next": None})
         try:
-            return web.json_response({"results": await maker.need_spotify().search(query)})
+            offset = max(0, int(request.query.get("offset", 0)))
+        except ValueError:
+            offset = 0
+        try:
+            results, next_offset = await maker.need_spotify().search(
+                query, request.query.get("type", "all"), offset)
         except spotify.SpotifyError as err:
             return error(str(err))
+        return web.json_response({"results": results, "next": next_offset})
 
     @routes.get("/api/cards")
     async def list_cards(_request):

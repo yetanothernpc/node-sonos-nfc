@@ -37,6 +37,7 @@ class FakeSpotify:
     def __init__(self):
         self.tokens = 0
         self.requests = []
+        self.search_limit = 10
         self.base = None  # set once the server is running
 
     def image(self, name):
@@ -105,6 +106,8 @@ class FakeSpotify:
         @routes.get("/v1/playlists/{id}")
         async def playlist(request):
             authorised(request)
+            if request.match_info["id"] != PLAYLIST_ID:  # e.g. one of Spotify's own
+                return web.json_response({"error": {"status": 404}}, status=404)
             return web.json_response({
                 "type": "playlist", "uri": "spotify:playlist:" + PLAYLIST_ID,
                 "name": "Jukebox cards", "images": self.image("playlist"),
@@ -115,11 +118,19 @@ class FakeSpotify:
         @routes.get("/v1/search")
         async def search(request):
             authorised(request)
+            if int(request.query.get("limit", 20)) > self.search_limit:
+                return web.json_response({"error": {"status": 400, "message": "Invalid limit"}},
+                                         status=400)
+            offset = int(request.query.get("offset", 0))
+            more = "https://next.example/" if offset < 20 else None  # three pages
+            items = {"album": [self.album()], "track": [self.track()],
+                     "episode": [self.episode(), None],
+                     "playlist": [{"type": "playlist", "uri": "spotify:playlist:" + PLAYLIST_ID,
+                                   "name": "Rainy day songs", "images": self.image("playlist"),
+                                   "owner": {"display_name": "Sam"}}, None]}
             return web.json_response({
-                "albums": {"items": [self.album()]},
-                "tracks": {"items": [self.track()]},
-                "episodes": {"items": [self.episode(), None]},
-            })
+                kind + "s": {"items": items[kind], "next": more}
+                for kind in request.query["type"].split(",")})
 
         @routes.get("/img/{name}")
         async def img(_request):
@@ -285,11 +296,40 @@ class CardMakerTest(AppTestCase):
         r = await self.client.post("/api/cards", json={"link": link, "import": True})
         self.assertEqual((await r.json())["added"], 0)
 
+    async def search(self, query):
+        body = await (await self.client.get("/api/search?" + query)).json()
+        return [r["kind"] for r in body["results"]], body["next"]
+
     async def test_search(self):
         await self.connect()
         results = (await (await self.client.get("/api/search?q=rain")).json())["results"]
         self.assertEqual([r["kind"] for r in results], ["album", "track", "episode"])
         self.assertTrue(results[0]["thumb"].endswith("-small.jpg"))
+        self.assertIn("type=album,track,episode", self.fake.requests[-1])
+        self.assertIn("limit=10", self.fake.requests[-1])
+
+    async def test_search_by_kind_and_more_results(self):
+        await self.connect()
+        self.assertEqual(await self.search("q=rain&type=album"), (["album"], 10))
+        self.assertEqual(await self.search("q=rain&type=episode&offset=10"), (["episode"], 20))
+        self.assertEqual(await self.search("q=rain&offset=20"),
+                         (["album", "track", "episode"], None))  # the last page
+        self.assertIn("offset=20", self.fake.requests[-1])
+        body = await (await self.client.get("/api/search?q=rain&type=playlist")).json()
+        self.assertEqual(body["results"][0]["subtitle"], "Playlist by Sam")
+        r = await self.client.get("/api/search?q=rain&type=artist")
+        self.assertEqual(r.status, 400)
+
+    async def test_playlists_spotify_will_not_share_say_why(self):
+        await self.connect()
+        r = await self.client.post("/api/cards", json={"link": "spotify:playlist:" + "9" * 22})
+        self.assertEqual(r.status, 400)
+        self.assertIn("Playlists made by Spotify", (await r.json())["error"])
+
+    async def test_search_copes_if_spotify_lowers_its_limit(self):
+        await self.connect()
+        self.fake.search_limit = 5
+        self.assertEqual(await self.search("q=rain&type=track"), (["track"], 5))
 
     async def test_preview_changes_nothing_and_shows_the_numbers_print_would_give(self):
         await self.connect()

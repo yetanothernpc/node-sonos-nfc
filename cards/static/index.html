@@ -215,6 +215,35 @@
         font-size: 14px;
         color: var(--muted);
       }
+      .chips {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      .chips button {
+        border: 1px solid #cbd5e1;
+        background: #fff;
+        color: #334155;
+        border-radius: 999px;
+        padding: 5px 12px;
+        font: inherit;
+        font-size: 14px;
+      }
+      .chips button.on {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      #more {
+        display: block;
+        width: 100%;
+        margin-top: 10px;
+        padding: 10px;
+      }
+      #more[hidden] {
+        display: none;
+      }
       #writer {
         background: #1c2340;
         color: #fff;
@@ -280,11 +309,19 @@
           />
           <button class="primary">Go</button>
         </form>
+        <div id="kinds" class="chips">
+          <button type="button" data-kind="all" class="on">All</button>
+          <button type="button" data-kind="album">Albums</button>
+          <button type="button" data-kind="track">Songs</button>
+          <button type="button" data-kind="episode">Episodes</button>
+          <button type="button" data-kind="playlist">Playlists</button>
+        </div>
         <p class="hint">
           In Spotify, use Share → Copy link on an album, song, podcast episode
           or playlist, then paste it here.
         </p>
         <div id="results" class="list"></div>
+        <button id="more" class="small" hidden>Show more</button>
       </section>
 
       <section id="cards">
@@ -393,39 +430,66 @@
       const looksLikeLink = (s) =>
         /spotify\.(com|link|app\.link)|^spotify:/i.test(s);
 
-      $('#search-form').addEventListener('submit', async (e) => {
+      // What's being searched for, so Show more and the filters can carry on from it
+      const search = { q: '', kind: 'all', next: null, run: 0 };
+
+      $('#search-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const q = $('#q').value.trim();
         if (!q) return;
         if (looksLikeLink(q)) return addCard(q);
-        $('#results').innerHTML = '<p class="hint">Searching…</p>';
+        search.q = q;
+        runSearch();
+      });
+
+      document.querySelectorAll('#kinds button').forEach((b) =>
+        b.addEventListener('click', () => {
+          search.kind = b.dataset.kind;
+          document
+            .querySelectorAll('#kinds button')
+            .forEach((x) => x.classList.toggle('on', x === b));
+          if (search.q) runSearch();
+        })
+      );
+
+      $('#more').addEventListener('click', () => runSearch(true));
+
+      async function runSearch(more = false) {
+        const box = $('#results');
+        $('#more').hidden = true;
+        if (!more) box.innerHTML = '<p class="hint">Searching…</p>';
+        const params = new URLSearchParams({ q: search.q, type: search.kind });
+        if (more) params.set('offset', search.next);
+        const run = ++search.run;
         try {
-          const { results } = await api(
-            'GET',
-            '/api/search?q=' + encodeURIComponent(q)
-          );
-          $('#results').innerHTML = results.length
-            ? ''
-            : '<p class="hint">Nothing found</p>';
-          for (const r of results) {
-            const el = document.createElement('div');
-            el.className = 'item';
-            el.innerHTML = `${r.thumb ? `<img src="${esc(r.thumb)}" alt="">` : '<div class="noimg"></div>'}
+          const { results, next } = await api('GET', '/api/search?' + params);
+          if (run !== search.run) return; // a newer search has started
+          if (!more) box.innerHTML = '';
+          if (!more && !results.length)
+            box.innerHTML = '<p class="hint">Nothing found</p>';
+          for (const r of results) box.append(resultItem(r));
+          search.next = next;
+          $('#more').hidden = next == null;
+        } catch (err) {
+          if (!more) box.innerHTML = '';
+          toast(err.message, 5000);
+        }
+      }
+
+      function resultItem(r) {
+        const el = document.createElement('div');
+        el.className = 'item';
+        el.innerHTML = `${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy">` : '<div class="noimg"></div>'}
         <div class="text"><div class="name"><span class="kind">${KIND[r.kind] || esc(r.kind)}</span>${esc(r.name)}</div>
         <div class="sub">${esc(r.subtitle)}</div></div>
         <button class="small">Add</button>`;
-            $('button', el).addEventListener('click', async (ev) => {
-              ev.target.disabled = true;
-              await addCard(r.uri);
-              ev.target.textContent = 'Added';
-            });
-            $('#results').append(el);
-          }
-        } catch (err) {
-          $('#results').innerHTML = '';
-          toast(err.message, 5000);
-        }
-      });
+        $('button', el).addEventListener('click', async (ev) => {
+          ev.target.disabled = true;
+          if (await addCard(r.uri)) ev.target.textContent = 'Added';
+          else ev.target.disabled = false;
+        });
+        return el;
+      }
 
       async function addCard(link) {
         try {
@@ -434,8 +498,10 @@
             `Added: ${card.subtitle || card.title}${duplicate ? ' (you already had a card for this)' : ''}`
           );
           if (looksLikeLink($('#q').value)) $('#q').value = '';
+          return true;
         } catch (err) {
           toast(err.message, 5000);
+          return false;
         }
       }
 

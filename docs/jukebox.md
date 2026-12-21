@@ -208,7 +208,10 @@ Pi's hostname) on a phone or computer on your home Wi-Fi. It is not reachable fr
 your home, and nothing in it needs to be.
 
 1. **Add music.** Search, or paste a Spotify link (Share → Copy link) to an album, song,
-   podcast episode or playlist. A song can become a card for its whole album. A public
+   podcast episode or playlist. Search shows albums, songs and episodes; tap Albums, Songs,
+   Episodes or Playlists to see only those, and **Show more** for the next ten. Playlists made
+   by Spotify itself (mixes, "This Is …") can't be used: Spotify doesn't share them with apps
+   like this one. A song can become a card for its whole album. A public
    playlist can be imported in one go from Settings: handy as an "inbox" you fill from the
    Spotify app.
 2. **Check and edit.** Fix any names that are too long or too grown-up. Edits are kept for 30

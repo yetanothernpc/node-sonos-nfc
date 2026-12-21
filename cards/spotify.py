@@ -106,6 +106,12 @@ def card_from_playlist(playlist, items):
     }
 
 
+# Spotify gives apps like this one at most 10 results of each kind per search (since 2026)
+SEARCH_LIMIT = 10
+SEARCH_KINDS = ("album", "track", "episode")
+MAX_SEARCH_OFFSET = 1000
+
+
 def search_result(item):
     kind = item.get("type")
     if kind == "track":
@@ -114,6 +120,9 @@ def search_result(item):
         subtitle = _artists(item)
     elif kind == "episode":
         subtitle = (item.get("show") or {}).get("name") or "Podcast episode"
+    elif kind == "playlist":
+        owner = (item.get("owner") or {}).get("display_name")
+        subtitle = "Playlist by %s" % owner if owner else "Playlist"
     else:
         subtitle = ""
     images = sorted(item.get("images") or (item.get("album") or {}).get("images") or [],
@@ -186,6 +195,18 @@ class Spotify:
                 raise SpotifyError("Spotify request failed (HTTP %d)" % response.status)
             return await response.json()
 
+    async def _get_playlist(self, spotify_id):
+        try:
+            return await self.get("/playlists/" + spotify_id,
+                                  {"market": self.market} if self.market else None)
+        except SpotifyError as err:
+            if "HTTP" in str(err):
+                raise
+            # Spotify keeps its own playlists (mixes, "This Is ...") from apps like this one
+            raise SpotifyError("Spotify won't share that playlist. Playlists made by Spotify "
+                               "can't be used; ones made by people (you included) can, if "
+                               "they're public.") from err
+
     async def _all_pages(self, page, limit=200):
         items = list(page.get("items") or [])
         while page.get("next") and len(items) < limit:
@@ -205,7 +226,7 @@ class Spotify:
         if kind == "episode":
             return card_from_episode(await self.get("/episodes/" + spotify_id, market))
         if kind == "playlist":
-            playlist = await self.get("/playlists/" + spotify_id, market)
+            playlist = await self._get_playlist(spotify_id)
             items = await self._all_pages(playlist.get("tracks") or playlist.get("items") or {})
             return card_from_playlist(playlist, items)
         if kind == "show":
@@ -215,8 +236,7 @@ class Spotify:
 
     async def playlist_items(self, spotify_id):
         """URIs of the tracks and episodes in a playlist, in order."""
-        playlist = await self.get("/playlists/" + spotify_id,
-                                  {"market": self.market} if self.market else None)
+        playlist = await self._get_playlist(spotify_id)
         items = await self._all_pages(playlist.get("tracks") or playlist.get("items") or {},
                                       limit=500)
         uris = []
@@ -226,17 +246,32 @@ class Spotify:
                 uris.append(entry["uri"])
         return playlist.get("name") or "", uris
 
-    async def search(self, query, limit=6):
-        params = {"q": query, "type": "album,track,episode", "limit": limit}
+    async def search(self, query, kind="all", offset=0, limit=SEARCH_LIMIT):
+        """One page of results: up to `limit` of each kind searched. "all" is albums, songs and
+        episodes; playlists only when asked for. Returns (results, offset of the next page or
+        None if that's all)."""
+        kinds = list(SEARCH_KINDS) if kind == "all" else [kind]
+        if any(k not in SEARCH_KINDS + ("playlist",) for k in kinds):
+            raise SpotifyError("Can't search for %s" % kind)
+        params = {"q": query, "type": ",".join(kinds), "limit": limit, "offset": offset}
         if self.market:
             params["market"] = self.market
-        body = await self.get("/search", params)
-        results = []
-        for kind in ("albums", "tracks", "episodes"):
-            for item in (body.get(kind) or {}).get("items") or []:
+        try:
+            body = await self.get("/search", params)
+        except SpotifyError as err:
+            if limit <= 5 or "HTTP 400" not in str(err):
+                raise
+            # In case Spotify lowers its limit again (it went from 50 to 10 in 2026)
+            return await self.search(query, kind, offset, limit=5)
+        results, more = [], False
+        for k in kinds:
+            page = body.get(k + "s") or {}
+            more = more or bool(page.get("next"))
+            for item in page.get("items") or []:
                 if item and item.get("uri"):
                     results.append(search_result(item))
-        return results
+        next_offset = offset + limit
+        return results, (next_offset if more and next_offset < MAX_SEARCH_OFFSET else None)
 
 
 async def resolve_short_link(url, session):
