@@ -28,6 +28,9 @@ These apply whether or not you build the jukebox.
 - **Card reader beep** can be turned off (`reader_beep: false`, ACR122U).
 - **Splash and error screens:** tells the album-art screen when a card has been read or has
   failed.
+- **Writes cards** (`lib/card_writer.js`): a writing mode, switched on by the card maker
+  through a port only the Pi itself can reach (`card_writer_port`). It writes a text record the
+  same way Vinyl Emulator cards hold their links, and reads each one back to check it.
 - **Runs well under systemd:** reports to systemd's watchdog, writes a status file for health
   checks, and exits cleanly (to be restarted) when the connection to the card reader service is
   lost, instead of carrying on in a broken state.
@@ -50,7 +53,8 @@ Everything below is new, and described in full in [docs/jukebox.md](docs/jukebox
   nightly updates that roll back automatically if the jukebox isn't healthy afterwards.
 - **`cards/`:** a card maker web app on the home network (port 8090). Find music on Spotify,
   edit the text, and print A4 sheets of fold-over cards with the artwork on one side and the
-  artist, album and track list on the other. Writing cards with the jukebox's reader is next.
+  artist, album and track list on the other. Then write each printed card's NFC sticker with
+  the jukebox's own reader, guided by its screen, and test it straight away.
 - **Tests:** Python tests for the controls, display and card maker, more JavaScript tests, and a shellcheck
   run, all in CI.
 

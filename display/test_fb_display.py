@@ -1,6 +1,7 @@
 """Tests for the framebuffer display. Run: python3 -m unittest discover -s display"""
 
 import asyncio
+import io
 import os
 import sys
 import tempfile
@@ -454,6 +455,37 @@ class CardScreenTest(unittest.TestCase):
     def test_unknown_picture(self):
         self.assertFalse(fb.show_card_screen("nope"))
 
+    @staticmethod
+    def jpeg(colour):
+        buffer = io.BytesIO()
+        Image.new("RGB", (100, 100), colour).save(buffer, "JPEG")
+        return buffer.getvalue()
+
+    def test_card_maker_picture_stays_up_through_music_until_ended(self):
+        self.play(sonos(), art((200, 30, 30)))
+        fb.show_screen_image(self.jpeg((0, 0, 250)), 60)
+        self.assertEqual(self.colour()[2] > 200, True)
+        self.play(sonos(trackname="Other", raw_trackname="Other"), art((1, 2, 3)))
+        self.display.hide_album()
+        self.loop.advance(30)
+        self.assertTrue(self.on)
+        self.assertGreater(self.colour()[2], 200)
+        fb.end_screen_image()
+        self.assertFalse(self.on)  # paused meanwhile: dark again
+
+    def test_card_maker_picture_ends_by_itself(self):
+        self.play(sonos(), art((200, 30, 30)))
+        fb.show_screen_image(self.jpeg((0, 0, 250)), 5)
+        self.loop.advance(5.1)
+        self.assertEqual(self.colour(), (200, 30, 30))
+
+    def test_card_maker_picture_time_is_capped_and_junk_refused(self):
+        fb.show_screen_image(self.jpeg((0, 0, 250)), 10**9)
+        self.loop.advance(fb.MAX_PICTURE_S + 1)
+        self.assertFalse(self.on)
+        with self.assertRaises(OSError):
+            fb.show_screen_image(b"not a picture", 5)
+
 
 class ComposeTest(unittest.TestCase):
     def test_overlay_and_spotify_code(self):
@@ -517,6 +549,30 @@ class LogFileTest(unittest.TestCase):
         sys.modules["sonos_settings"] = settings
         run_screen.quiet_log_file()
         self.assertFalse(hasattr(settings, "log_file"))
+
+
+class CardScreenRoutesTest(unittest.IsolatedAsyncioTestCase):
+    async def test_routes(self):
+        from aiohttp import web  # pylint: disable=import-outside-toplevel
+        from aiohttp.test_utils import TestClient, TestServer  # pylint: disable=import-outside-toplevel
+
+        shown = []
+
+        def show_image(data, seconds):
+            if data != b"jpeg":
+                raise ValueError("junk")
+            shown.append((data, seconds))
+
+        module = types.SimpleNamespace(web=web)
+        run_screen.add_card_screen_routes(module, lambda kind: kind == "splash", show_image,
+                                          lambda: shown.append("end"))
+        async with TestClient(TestServer(module.web.Application())) as client:
+            self.assertEqual((await client.get("/splash")).status, 200)
+            self.assertEqual((await client.get("/error")).status, 404)
+            self.assertEqual((await client.post("/picture?seconds=30", data=b"jpeg")).status, 200)
+            self.assertEqual((await client.post("/picture", data=b"junk")).status, 400)
+            self.assertEqual((await client.delete("/picture")).status, 200)
+        self.assertEqual(shown, [(b"jpeg", 30.0), "end"])
 
 
 if __name__ == "__main__":

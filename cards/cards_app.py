@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Jukebox card maker: a small web app on the home network.
 
-Find music on Spotify, collect it as cards, print them on A4, and (next) write them with the
+Find music on Spotify, collect it as cards, print them on A4, and write them with the
 jukebox's card reader. Open http://<pi>.local:8090 on a phone or computer.
 """
 
@@ -21,6 +21,7 @@ sys.path.insert(0, HERE)
 
 import print_sheet  # noqa: E402  pylint: disable=wrong-import-position
 import spotify  # noqa: E402  pylint: disable=wrong-import-position
+import writer  # noqa: E402  pylint: disable=wrong-import-position
 from store import Store  # noqa: E402  pylint: disable=wrong-import-position
 
 LOG = logging.getLogger("jukebox-cards")
@@ -28,13 +29,18 @@ STATIC = os.path.join(HERE, "static")
 
 
 def load_settings(path):
-    defaults = {"port": 8090, "market": "GB"}
+    defaults = {"port": 8090, "market": "GB", "display_api": "http://127.0.0.1:8080",
+                "card_writer_port": 8091}
     try:
         with open(path, encoding="utf-8") as f:
-            section = json.load(f).get("cards") or {}
+            everything = json.load(f)
+        section = everything.get("cards") or {}
+        # shared with the card reader program and the display
+        shared = {k: everything[k] for k in ("display_api", "card_writer_port")
+                  if k in everything}
     except (OSError, ValueError, AttributeError):
-        section = {}
-    return {**defaults, **section}
+        section, shared = {}, {}
+    return {**defaults, **shared, **section}
 
 
 class CardMaker:
@@ -49,7 +55,17 @@ class CardMaker:
         self.spotify_factory = spotify_factory
         self.http = http  # aiohttp session for artwork and short links
         self.spotify = None
+        self.writer = None  # a writer.WriterSession, once there's a web session to talk with
         self._load_credentials()
+
+    def make_writer(self, http):
+        port = int(self.settings.get("port", 8090))
+        reader = writer.ReaderControl(
+            http, "http://127.0.0.1:%d/writer" % int(self.settings["card_writer_port"]),
+            "http://127.0.0.1:%d/api/writer/event" % port)
+        display = (self.settings.get("display_api") or "").rstrip("/")
+        screen = writer.ScreenControl(http, display + "/picture" if display else "")
+        self.writer = writer.WriterSession(self, reader, screen)
 
     # --- Spotify credentials ---
 
@@ -372,6 +388,37 @@ def make_app(maker):
         return web.Response(body=pdf, content_type="application/pdf",
                             headers={"Content-Disposition": 'inline; filename="cards.pdf"'})
 
+    # --- writing cards with the jukebox's reader ---
+
+    def writer_state():
+        state = maker.writer.state() if maker.writer else {"active": False}
+        if not state["active"]:
+            state["waiting"] = len([c for c in maker.store.all() if c["status"] == "printed"])
+        state["available"] = maker.writer is not None
+        return state
+
+    @routes.get("/api/writer")
+    async def get_writer(_request):
+        return web.json_response(writer_state())
+
+    @routes.post("/api/writer")
+    async def writer_action(request):
+        body = await request.json()
+        if maker.writer is None:
+            return error("Card writing isn't available")
+        try:
+            await maker.writer.action(str(body.get("action", "")))
+        except writer.WriterError as err:
+            return error(str(err))
+        return web.json_response(writer_state())
+
+    @routes.post("/api/writer/event")
+    async def writer_event(request):
+        """From the card reader program on this Pi only."""
+        if request.remote not in ("127.0.0.1", "::1") or maker.writer is None:
+            raise web.HTTPForbidden()
+        return web.json_response(await maker.writer.event(await request.json()))
+
     app = web.Application(client_max_size=64 * 1024)
     app.add_routes(routes)
     app.router.add_static("/static/", STATIC)
@@ -384,6 +431,7 @@ async def run(state_dir, settings_file):
     settings = load_settings(settings_file)
     async with aiohttp.ClientSession(timeout=spotify.TIMEOUT) as http:
         maker = CardMaker(state_dir, settings, http=http)
+        maker.make_writer(http)
         runner = web.AppRunner(make_app(maker), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", int(settings["port"])).start()
@@ -402,6 +450,7 @@ async def run(state_dir, settings_file):
             await asyncio.Event().wait()
         finally:
             expiry.cancel()
+            await maker.writer.stop("the card maker is stopping")
             if maker.spotify is not None:
                 await maker.spotify.close()
             await runner.cleanup()

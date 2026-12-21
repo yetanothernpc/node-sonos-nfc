@@ -105,7 +105,10 @@ After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-co
 ```
 
 - `display_api`: when set, a `room:` card also switches the room the screen shows. A `room:`
-  card's choice is remembered across restarts, and the buttons follow it too.
+  card's choice is remembered across restarts, and the buttons follow it too. The card maker
+  also uses it to show its pictures while writing cards.
+- `card_writer_port` (default 8091): where the card maker switches the card reader into
+  writing mode. It only listens on the Pi itself. 0 turns card writing off.
 - `display`: the album-art screen (kiosk mode)
   - `idle_timeout_s` (default 300): the screen goes dark when the same track has played this
     long with nothing changing; 0 keeps it on. It also goes dark whenever playback is paused or
@@ -214,7 +217,19 @@ your home, and nothing in it needs to be.
    **100% / actual size**, not "fit to page". Each card is a square of art and a square of text
    with a fold between them; cut along the corner marks, fold, and laminate. Cards are numbered
    in print order.
-4. **Write.** (Coming next: the jukebox's own reader will write each printed card in turn.)
+4. **Stick and write.** Put an NFC sticker (NTAG213 or bigger) on the back of each printed
+   card, then press **Write cards** on the Cards tab. The jukebox's screen says "Let's make some
+   cards!", then shows a little picture of each printed card in turn with "Hold card to write".
+   Hold that card on the reader until the screen says "Written!", take it off, and hold it
+   again: the jukebox reads it back the way it reads a card to play it, and says "It works!"
+   before moving on to the next card. Only cards that are printed and not yet written come
+   up, in number order.
+
+   While cards are being written, nothing plays when a card is put on the reader. That stops
+   when you press Stop, when every card is done, or after 15 minutes with nothing happening.
+   A card that already has music on it is never written over unless you press **Write over
+   it** in the web app. Your phone shows the same messages as the screen, with buttons to skip
+   a card or skip its test. "Write again" on a written card puts it back in the queue.
 
 ### Setting up Spotify
 

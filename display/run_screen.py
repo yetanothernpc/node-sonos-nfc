@@ -47,11 +47,22 @@ def instrument(sonos_data_class, notify):
     sonos_data_class.set_room = set_room
 
 
-def add_card_screen_routes(webhook_module, show):
+def add_card_screen_routes(webhook_module, show, show_image=None, end_image=None):
     """Add /splash and /error to music-screen-api's web server, for the NFC program to show
-    "card read" and "card failed" pictures. Done by wrapping the aiohttp module it uses, so
-    music-screen-api itself needn't change."""
+    "card read" and "card failed" pictures, and /picture for the card maker's own pictures
+    (POST an image, ?seconds= how long; DELETE to go back to the music). Done by wrapping the
+    aiohttp module it uses, so music-screen-api itself needn't change."""
     web = webhook_module.web
+
+    async def picture(request):
+        if request.method == "DELETE":
+            end_image()
+            return web.Response(text="ok\n")
+        try:
+            show_image(await request.read(), float(request.query.get("seconds", 60)))
+        except (ValueError, OSError) as err:
+            return web.Response(status=400, text="not a picture: %s\n" % err)
+        return web.Response(text="ok\n")
 
     async def handle(request):
         kind = request.match_info["kind"]
@@ -67,6 +78,9 @@ def add_card_screen_routes(webhook_module, show):
         def Application(*args, **kwargs):  # pylint: disable=invalid-name
             app = web.Application(*args, **kwargs)
             app.router.add_get("/{kind:splash|error}", handle)
+            if show_image is not None:
+                app.router.add_post("/picture", picture)
+                app.router.add_delete("/picture", picture)
             return app
 
     webhook_module.web = WebWithCardScreens()
@@ -135,7 +149,8 @@ def main(argv):
     except ImportError:
         pass
     else:
-        add_card_screen_routes(webhook_handler, fb_display.show_card_screen)
+        add_card_screen_routes(webhook_handler, fb_display.show_card_screen,
+                               fb_display.show_screen_image, fb_display.end_screen_image)
     # go_sonos_highres.py uses asyncio.get_event_loop(), which picks this one up
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)

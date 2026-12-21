@@ -1,5 +1,6 @@
 """Tests for the card maker, against a fake Spotify Web API."""
 
+import asyncio
 import io
 import json
 import os
@@ -15,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import cards_app  # noqa: E402
 import spotify  # noqa: E402
+import writer  # noqa: E402
 
 ALBUM_ID = "1" * 22
 TRACK_ID = "2" * 22
@@ -142,7 +144,9 @@ class LinkTest(unittest.TestCase):
                          "https://spotify.link/AbCd12")
 
 
-class CardMakerTest(unittest.IsolatedAsyncioTestCase):
+class AppTestCase(unittest.IsolatedAsyncioTestCase):
+    """The card maker web app, talking to a fake Spotify."""
+
     async def asyncSetUp(self):
         self.fake = FakeSpotify()
         self.spotify_server = TestServer(self.fake.app())
@@ -185,6 +189,9 @@ class CardMakerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r.status, 200, body)
         return body["card"]
 
+
+
+class CardMakerTest(AppTestCase):
     async def test_needs_credentials_first(self):
         r = await self.client.post("/api/cards", json={"link": "spotify:album:" + ALBUM_ID})
         self.assertEqual(r.status, 400)
@@ -366,6 +373,267 @@ class CardMakerTest(unittest.IsolatedAsyncioTestCase):
     async def test_index_page(self):
         r = await self.client.get("/")
         self.assertIn("Jukebox cards", await r.text())
+
+
+class FakeReader:
+    def __init__(self):
+        self.calls = []
+        self.fail = False
+
+    async def start(self, ttl_s=60):
+        self.calls.append("start")
+        if self.fail:
+            raise OSError("connection refused")
+
+    async def stop(self):
+        self.calls.append("stop")
+
+
+class FakeScreen:
+    def __init__(self):
+        self.shown = []
+        self.cleared = 0
+
+    async def show(self, jpeg, seconds=90):
+        self.shown.append(jpeg)
+
+    async def clear(self):
+        self.cleared += 1
+
+
+ALBUM_URI = "spotify:album:" + ALBUM_ID
+TRACK_URI = "spotify:track:" + TRACK_ID
+
+
+class WriterTest(AppTestCase):
+    """Writing printed cards with the jukebox's reader, through the web app's routes."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        for name, value in (("INTRO_S", 0.01), ("TESTED_S", 0.1), ("DONE_S", 0.6)):
+            old = getattr(writer, name)
+            setattr(writer, name, value)
+            self.addCleanup(setattr, writer, name, old)
+        self.reader, self.screen = FakeReader(), FakeScreen()
+        self.session = writer.WriterSession(self.maker, self.reader, self.screen)
+        self.maker.writer = self.session
+        self.addAsyncCleanup(self.session.stop)
+        await self.connect()
+
+    async def printed(self, *links):
+        cards = [await self.add(link) for link in links]
+        r = await self.client.post("/api/print", json={"ids": [c["id"] for c in cards]})
+        self.assertEqual(r.status, 200)
+        return [self.maker.store.get(c["id"]) for c in cards]
+
+    async def act(self, action, status=200):
+        r = await self.client.post("/api/writer", json={"action": action})
+        body = await r.json()
+        self.assertEqual(r.status, status, body)
+        return body
+
+    async def tap(self, uid, texts=(), **extra):
+        r = await self.client.post("/api/writer/event",
+                                   json={"event": "tap", "uid": uid, "texts": list(texts),
+                                         "formatted": True, "writable": True, **extra})
+        return await r.json()
+
+    async def send(self, **event):
+        r = await self.client.post("/api/writer/event", json=event)
+        return await r.json()
+
+    async def state(self):
+        return await (await self.client.get("/api/writer")).json()
+
+    async def settle(self, seconds=0.2):
+        await asyncio.sleep(seconds)
+
+    async def write_and_test(self, uid, uri):
+        self.assertEqual(await self.tap(uid), {"write": uri})
+        await self.send(event="written", uid=uid, ok=True, texts=[uri])
+        self.assertEqual((await self.state())["step"], "written")
+        await self.send(event="off", uid=uid)
+        self.assertEqual((await self.state())["step"], "test")
+        await self.tap(uid, [uri])
+        self.assertEqual((await self.state())["step"], "tested")
+        await self.settle()
+
+    async def test_needs_printed_cards(self):
+        await self.add(ALBUM_URI)  # added, not printed
+        body = await self.act("start", 400)
+        self.assertIn("Print some", body["error"])
+        self.assertFalse((await self.state())["active"])
+
+    async def test_says_so_when_the_reader_is_not_answering(self):
+        await self.printed(ALBUM_URI)
+        self.reader.fail = True
+        body = await self.act("start", 400)
+        self.assertIn("card reader isn't answering", body["error"])
+
+    async def test_writes_and_tests_each_printed_card_in_number_order(self):
+        album, track = await self.printed(ALBUM_URI, TRACK_URI)
+        done = await self.printed("spotify:episode:" + EPISODE_ID)
+        self.maker.store.mark_written(done[0]["id"], "old")  # already written: left out
+        self.assertEqual((await self.state())["waiting"], 2)
+
+        state = await self.act("start")
+        self.assertEqual((state["step"], state["heading"]), ("intro", "Let's make some cards!"))
+        self.assertEqual(state["lines"], ["2 cards to write"])
+        await self.settle()
+        state = await self.state()
+        self.assertEqual((state["step"], state["heading"]), ("write", "Hold card to write"))
+        self.assertEqual(state["card"]["number"], album["number"])
+        self.assertEqual(state["lines"], ["Card 1 of 2"])
+
+        await self.write_and_test("uid-1", ALBUM_URI)
+        self.assertEqual(self.maker.store.get(album["id"])["status"], "written")
+        self.assertEqual(self.maker.store.get(album["id"])["card_uid"], "uid-1")
+        self.assertEqual((await self.state())["card"]["number"], track["number"])
+
+        await self.write_and_test("uid-2", TRACK_URI)
+        state = await self.state()
+        self.assertEqual((state["step"], state["heading"]), ("done", "All done!"))
+        self.assertEqual(state["lines"], ["2 cards made"])
+        await self.settle(0.7)
+        self.assertFalse((await self.state())["active"])
+        self.assertEqual(self.reader.calls[-1], "stop")
+        self.assertEqual(self.screen.cleared, 1)
+        self.assertTrue(self.screen.shown)
+        for picture in self.screen.shown:
+            self.assertEqual(Image.open(io.BytesIO(picture)).size, (720, 720))
+
+    async def test_a_tap_during_the_welcome_goes_straight_to_the_first_card(self):
+        await self.printed(ALBUM_URI)
+        await self.act("start")
+        self.assertEqual(await self.tap("uid-1"), {"write": ALBUM_URI})
+
+    async def test_cards_with_music_on_are_only_written_over_when_asked(self):
+        other, = await self.printed(TRACK_URI)
+        self.maker.store.mark_written(other["id"], "uid-old")
+        await self.printed(ALBUM_URI)
+        await self.act("start")
+        await self.settle()
+        self.assertEqual(await self.tap("uid-old", [TRACK_URI]), {})
+        state = await self.state()
+        self.assertEqual(state["step"], "overwrite")
+        self.assertIn("card #%d" % other["number"], state["lines"][0])
+        self.assertTrue(state["can_overwrite"])
+        self.assertEqual(await self.tap("uid-old", [TRACK_URI]), {})  # still not
+        await self.act("overwrite")
+        self.assertEqual(await self.tap("uid-other", ["spotify:track:x"]), {})  # another card
+        await self.act("overwrite")
+        self.assertEqual(await self.tap("uid-other", ["spotify:track:x"]),
+                         {"write": ALBUM_URI})
+
+    async def test_a_card_that_already_has_this_music_counts_as_written(self):
+        card, = await self.printed(ALBUM_URI)
+        await self.act("start")
+        await self.settle()
+        self.assertEqual(await self.tap("uid-1", [ALBUM_URI]), {})
+        self.assertEqual((await self.state())["step"], "written")
+        self.assertEqual(self.maker.store.get(card["id"])["status"], "written")
+
+    async def test_a_failed_test_writes_the_card_again(self):
+        card, = await self.printed(ALBUM_URI)
+        await self.act("start")
+        await self.settle()
+        await self.tap("uid-1")
+        await self.send(event="written", uid="uid-1", ok=True, texts=[ALBUM_URI])
+        await self.send(event="off", uid="uid-1")
+        await self.tap("uid-1", [])  # reads back empty
+        state = await self.state()
+        self.assertEqual((state["step"], state["heading"]), ("write", "That didn't work"))
+        self.assertEqual(self.maker.store.get(card["id"])["status"], "printed")
+        self.assertEqual(await self.tap("uid-1"), {"write": ALBUM_URI})
+
+    async def test_testing_with_a_different_card_or_a_bad_read_changes_nothing(self):
+        card, = await self.printed(ALBUM_URI)
+        await self.act("start")
+        await self.settle()
+        await self.tap("uid-1")
+        await self.send(event="written", uid="uid-1", ok=True, texts=[ALBUM_URI])
+        await self.send(event="off", uid="uid-1")
+        await self.tap("uid-2", ["spotify:track:x"])
+        self.assertEqual((await self.state())["heading"], "That's a different card")
+        await self.tap("uid-1", error="lost the card")
+        self.assertEqual((await self.state())["heading"], "Couldn't read that card")
+        self.assertEqual(self.maker.store.get(card["id"])["status"], "written")
+        await self.tap("uid-1", [ALBUM_URI])
+        self.assertEqual((await self.state())["step"], "tested")
+
+    async def test_problems_say_what_to_do(self):
+        await self.printed(ALBUM_URI)
+        await self.act("start")
+        await self.settle()
+        await self.tap("uid-1", writable=False)
+        self.assertEqual((await self.state())["heading"], "This card is locked")
+        await self.tap("uid-1", formatted=False)
+        self.assertEqual((await self.state())["heading"], "This card can't hold music")
+        await self.tap("uid-1")
+        await self.send(event="written", uid="uid-1", ok=False, code="too_long")
+        self.assertEqual((await self.state())["heading"], "This card is too small")
+        await self.tap("uid-2")
+        await self.send(event="written", uid="uid-2", ok=False, code="failed")
+        state = await self.state()
+        self.assertEqual((state["heading"], state["step"]), ("That didn't work", "problem"))
+        self.assertEqual(await self.tap("uid-2"), {"write": ALBUM_URI})  # try again
+
+    async def test_skipping(self):
+        first, second = await self.printed(ALBUM_URI, TRACK_URI)
+        await self.act("start")
+        await self.settle()
+        await self.act("skip_test", 400)  # nothing to test yet
+        await self.act("skip_card")
+        state = await self.state()
+        self.assertEqual(state["card"]["id"], second["id"])
+        await self.tap("uid-2")
+        await self.send(event="written", uid="uid-2", ok=True, texts=[TRACK_URI])
+        await self.act("skip_test")
+        self.assertEqual((await self.state())["step"], "done")
+        self.assertEqual(self.maker.store.get(first["id"])["status"], "printed")
+        self.assertEqual(self.maker.store.get(second["id"])["status"], "written")
+
+    async def test_stop_hands_the_reader_and_screen_back(self):
+        await self.printed(ALBUM_URI)
+        await self.act("start")
+        state = await self.act("stop")
+        self.assertFalse(state["active"])
+        self.assertEqual(self.reader.calls, ["start", "stop"])
+        self.assertEqual(self.screen.cleared, 1)
+        self.assertEqual(await self.tap("uid-1"), {})  # a late card does nothing
+        await self.act("skip_card", 400)
+
+    async def test_keeps_write_mode_alive_and_stops_when_left_alone(self):
+        self.addCleanup(setattr, writer, "HEARTBEAT_S", writer.HEARTBEAT_S)
+        writer.HEARTBEAT_S = 0.02
+        clock = [0.0]
+        self.session.clock = lambda: clock[0]
+        await self.printed(ALBUM_URI)
+        await self.act("start")
+        await asyncio.sleep(0.07)
+        self.assertGreaterEqual(self.reader.calls.count("start"), 3)
+        self.reader.fail = True
+        await asyncio.sleep(0.05)
+        self.assertEqual((await self.state())["problem"], "The card reader isn't answering")
+        clock[0] += writer.IDLE_STOP_S + 1
+        await asyncio.sleep(0.05)
+        self.assertFalse((await self.state())["active"])
+
+
+class ScreensTest(unittest.TestCase):
+    def test_every_screen_draws(self):
+        import screens  # pylint: disable=import-outside-toplevel
+        card = {"number": 12, "title": "A very long artist name " * 3, "subtitle": "Album",
+                "tracks": ["Track %d" % i for i in range(40)]}
+        pictures = [
+            screens.title_screen("Let's make some cards!", ["5 cards to write"]),
+            screens.title_screen("It works!", ["Card #12 is ready"], screens.GOOD, tick=True),
+            screens.card_screen(card, "/nonexistent.jpg", "Hold card to write", ["Card 1 of 5"]),
+            screens.card_screen({"title": "", "tracks": []}, None, "Written!", ["then test"],
+                                accent=screens.GOOD),
+        ]
+        for picture in pictures:
+            self.assertEqual(Image.open(io.BytesIO(picture)).size, (720, 720))
 
 
 class SheetTest(unittest.TestCase):

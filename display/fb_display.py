@@ -25,6 +25,7 @@ Settings, in the "display" section of the jukebox's usersettings.json ($JUKEBOX_
 """
 
 import fcntl
+import io
 import glob
 import json
 import logging
@@ -62,6 +63,9 @@ IMAGES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images")
 # Pictures shown when a card is read or fails: (file, seconds). The "card read" one stays until
 # the new music's art arrives, or this long at most.
 CARD_SCREENS = {"splash": ("splash.jpg", 10), "error": ("error.jpg", 5)}
+# Longest a picture sent to /picture stays up: the card maker sends it again to keep it there,
+# so one that stops sending can't leave it on the screen
+MAX_PICTURE_S = 600
 
 FBIOBLANK = 0x4611
 FB_BLANK_UNBLANK = 0
@@ -493,6 +497,22 @@ def show_card_screen(kind):
     return shown
 
 
+def show_screen_image(data, seconds):
+    """Called by run_screen.py's POST /picture: show an image (e.g. from the card maker) for up
+    to `seconds`. Raises ValueError if it isn't an image."""
+    with Image.open(io.BytesIO(data)) as image:
+        frame = image.convert("RGB").resize((SCREEN_W, SCREEN_H), Image.LANCZOS)
+    seconds = min(max(float(seconds), 1), MAX_PICTURE_S)
+    for controller in _CONTROLLERS:
+        controller.show_image(frame, seconds)
+
+
+def end_screen_image():
+    """Called by run_screen.py's DELETE /picture: back to the music."""
+    for controller in _CONTROLLERS:
+        controller.end_image()
+
+
 def cleanup_all():
     """Give the screen back to the console, e.g. before exiting after a crash."""
     for controller in list(_CONTROLLERS):
@@ -648,6 +668,18 @@ class DisplayController:  # pylint: disable=too-many-instance-attributes
         self._power(True)
         self._picture_future = self.loop.call_later(CARD_SCREENS[kind][1], self._end_picture)
         return True
+
+    def show_image(self, frame, seconds):
+        """An image sent to /picture. Stays up through music changes until it ends."""
+        self._cancel(self._picture_future)
+        self._picture = "image"
+        self._show_frame(frame)
+        self._power(True)
+        self._picture_future = self.loop.call_later(seconds, self._end_picture)
+
+    def end_image(self):
+        if self._picture == "image":
+            self._end_picture()
 
     def _load_picture(self, kind):
         if kind not in CARD_SCREENS:

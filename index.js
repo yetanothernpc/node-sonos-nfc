@@ -1,5 +1,6 @@
 import { NFC } from 'nfc-pcsc';
 import sonos_nfc from './lib/sonos_nfc.js';
+import { create_card_writer, serve_card_writer } from './lib/card_writer.js';
 import process_sonos_command, {
   configure,
   get_room,
@@ -79,12 +80,19 @@ const notify_display = (kind) => {
   );
 };
 
+// Card writing, switched on by the card maker web app
+const writer = create_card_writer();
+if (settings.card_writer_port) {
+  serve_card_writer(writer, { port: settings.card_writer_port });
+}
+
 sonos_nfc(nfc, {
   debounce_ms: settings.card_debounce_ms,
   on_status: write_status,
   quiet_time: settings.quiet_time,
   reader_beep: settings.reader_beep,
   notify_display,
+  writer,
 });
 start_quiet_time_preset(settings.quiet_time, (command) =>
   process_sonos_command(command)

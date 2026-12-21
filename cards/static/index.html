@@ -215,6 +215,49 @@
         font-size: 14px;
         color: var(--muted);
       }
+      #writer {
+        background: #1c2340;
+        color: #fff;
+        border-radius: 12px;
+        padding: 14px;
+        margin-bottom: 8px;
+      }
+      #writer:empty {
+        display: none;
+      }
+      #writer.idle {
+        background: #fff;
+        color: inherit;
+        border: 1px solid var(--line);
+      }
+      #writer.good {
+        background: #2ea05a;
+      }
+      #writer.problem {
+        background: #e27828;
+      }
+      #writer .big {
+        font-size: 22px;
+        font-weight: 700;
+        margin: 0;
+      }
+      #writer .lines {
+        margin: 2px 0 0;
+        opacity: 0.85;
+      }
+      #writer img {
+        width: 72px;
+        height: 72px;
+        border-radius: 6px;
+        object-fit: cover;
+        flex: none;
+      }
+      #writer .actions button.small {
+        background: rgba(255, 255, 255, 0.92);
+      }
+      #writer.idle .actions button.small {
+        background: #e8eef7;
+      }
     </style>
   </head>
   <body>
@@ -245,6 +288,7 @@
       </section>
 
       <section id="cards">
+        <div id="writer"></div>
         <div id="card-list"></div>
       </section>
 
@@ -331,7 +375,10 @@
         document
           .querySelectorAll('section')
           .forEach((s) => s.classList.toggle('on', s.id === tab));
-        if (tab === 'cards') loadCards();
+        if (tab === 'cards') {
+          loadCards();
+          loadWriter();
+        }
         if (tab === 'settings') loadSettings();
         updateBar();
       }
@@ -438,6 +485,7 @@
       <div class="actions">
         <button class="small" data-do="edit">Edit</button>
         ${c.kind === 'track' && c.album_uri ? '<button class="small" data-do="album">Whole album instead</button>' : ''}
+        ${c.status === 'written' ? '<button class="small" data-do="rewrite">Write again</button>' : ''}
         <button class="small danger" data-do="delete">Delete</button>
       </div>
     </div>`;
@@ -455,6 +503,15 @@
           );
           selected.delete(c.id);
           loadCards();
+        });
+        $('[data-do=rewrite]', el)?.addEventListener('click', async () => {
+          try {
+            await api('PATCH', `/api/cards/${c.id}`, { status: 'printed' });
+            loadCards();
+            loadWriter();
+          } catch (err) {
+            toast(err.message);
+          }
         });
         $('[data-do=album]', el)?.addEventListener('click', async (e) => {
           e.target.disabled = true;
@@ -526,12 +583,91 @@
           else location.href = url;
           selected.clear();
           loadCards();
+          loadWriter();
           toast('Print at 100% (actual size), not "fit to page"', 6000);
         } catch (err) {
           win?.close();
           toast(err.message);
         }
       });
+
+      // --- writing cards with the jukebox's reader ---
+      let writerTimer = null;
+      let writerWasActive = false;
+      async function loadWriter() {
+        clearTimeout(writerTimer);
+        let w;
+        try {
+          w = await api('GET', '/api/writer');
+        } catch (err) {
+          w = { active: false, available: false };
+        }
+        drawWriter(w);
+        if (w.active && $('#cards').classList.contains('on'))
+          writerTimer = setTimeout(loadWriter, 1000);
+        if (writerWasActive && !w.active) loadCards();
+        writerWasActive = w.active;
+      }
+      function drawWriter(w) {
+        const box = $('#writer');
+        if (!w.available || (!w.active && !w.waiting)) {
+          box.innerHTML = '';
+          return;
+        }
+        if (!w.active) {
+          box.className = 'idle';
+          box.innerHTML = `<div class="row" style="justify-content:space-between">
+            <span>${w.waiting} printed card${w.waiting === 1 ? '' : 's'} ready to write</span>
+            <button class="primary" data-act="start">Write cards</button></div>
+            <p class="hint" style="margin:6px 0 0">Stick an NFC sticker on each printed card first. The jukebox's screen will tell you which card to hold on the reader.</p>`;
+        } else {
+          const tone = {
+            written: 'good',
+            tested: 'good',
+            overwrite: 'problem',
+            problem: 'problem',
+          };
+          box.className =
+            tone[w.step] ||
+            (w.heading === "That didn't work" ||
+            w.heading.startsWith("That's a")
+              ? 'problem'
+              : '');
+          const c = w.card;
+          const buttons = [
+            w.can_overwrite && ['overwrite', 'Write over it'],
+            w.can_skip_test && ['skip_test', 'Skip the test'],
+            c &&
+              ['write', 'overwrite', 'problem'].includes(w.step) && [
+                'skip_card',
+                'Skip this card',
+              ],
+            ['stop', 'Stop'],
+          ].filter(Boolean);
+          box.innerHTML = `<div class="row" style="align-items:flex-start">
+            ${c ? `<img src="/art/${c.id}.jpg" alt="" onerror="this.style.visibility='hidden'">` : ''}
+            <div style="flex:1;min-width:0">
+              <p class="big">${esc(w.heading)}</p>
+              <p class="lines">${w.lines.map(esc).join('<br>')}</p>
+              ${c ? `<p class="lines">#${c.number} ${esc(c.subtitle || c.title)}</p>` : ''}
+            </div></div>
+            <p class="lines">${w.written} written · ${w.remaining} to go${w.problem && w.problem !== w.heading ? ' · ' + esc(w.problem) : ''}</p>
+            <div class="actions">${buttons.map(([a, t]) => `<button class="small" data-act="${a}">${t}</button>`).join('')}</div>`;
+        }
+        box.querySelectorAll('[data-act]').forEach((b) =>
+          b.addEventListener('click', async () => {
+            b.disabled = true;
+            try {
+              drawWriter(
+                await api('POST', '/api/writer', { action: b.dataset.act })
+              );
+            } catch (err) {
+              toast(err.message, 6000);
+            }
+            loadWriter();
+          })
+        );
+      }
 
       // --- settings ---
       async function loadSettings() {
