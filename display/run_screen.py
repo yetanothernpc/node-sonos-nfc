@@ -47,11 +47,47 @@ def instrument(sonos_data_class, notify):
     sonos_data_class.set_room = set_room
 
 
+# Everything that talks to the display's web server runs on the Pi: the Sonos HTTP API's
+# webhook, the NFC program, the card maker, the health check and the updater. "localhost" can
+# mean either of these, so listen on both.
+LOCAL_HOSTS = ("127.0.0.1", "::1")
+
+
+class LocalSites:
+    """Stands in for aiohttp's TCPSite: the same port, but only on the Pi's own addresses, so
+    nothing else on the network can put pictures on the screen or read what's playing."""
+
+    def __init__(self, web, runner, port, **kwargs):
+        self.port = port
+        self._sites = [(host, web.TCPSite(runner, host, port, **kwargs)) for host in LOCAL_HOSTS]
+        self._started = []
+
+    async def start(self):
+        for host, site in self._sites:
+            try:
+                await site.start()
+            except OSError as err:
+                if host == "127.0.0.1":
+                    raise
+                logging.getLogger(__name__).info("Not listening on %s: %s", host, err)
+                await site.stop()  # forget it, so the runner doesn't wait on it later
+                continue
+            self._started.append(site)
+        logging.getLogger(__name__).info(
+            "Display web server on port %s, for this Pi only", self.port)
+
+    async def stop(self):
+        for site in self._started:
+            await site.stop()
+        self._started = []
+
+
 def add_card_screen_routes(webhook_module, show, show_image=None, end_image=None):
     """Add /splash and /error to music-screen-api's web server, for the NFC program to show
     "card read" and "card failed" pictures, and /picture for the card maker's own pictures
-    (POST an image, ?seconds= how long; DELETE to go back to the music). Done by wrapping the
-    aiohttp module it uses, so music-screen-api itself needn't change."""
+    (POST an image, ?seconds= how long; DELETE to go back to the music). Also keep the server
+    to the Pi itself (see LocalSites). Done by wrapping the aiohttp module it uses, so
+    music-screen-api itself needn't change."""
     web = webhook_module.web
 
     async def picture(request):
@@ -82,6 +118,11 @@ def add_card_screen_routes(webhook_module, show, show_image=None, end_image=None
                 app.router.add_post("/picture", picture)
                 app.router.add_delete("/picture", picture)
             return app
+
+        @staticmethod
+        def TCPSite(runner, host=None, port=8080, **kwargs):  # pylint: disable=invalid-name
+            del host  # music-screen-api asks for every address ("0.0.0.0")
+            return LocalSites(web, runner, port, **kwargs)
 
     webhook_module.web = WebWithCardScreens()
 

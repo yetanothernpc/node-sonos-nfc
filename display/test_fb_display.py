@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import types
+import urllib.parse
 import unittest
 
 from PIL import Image
@@ -573,6 +574,31 @@ class CardScreenRoutesTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await client.post("/picture", data=b"junk")).status, 400)
             self.assertEqual((await client.delete("/picture")).status, 200)
         self.assertEqual(shown, [(b"jpeg", 30.0), "end"])
+
+    async def test_the_server_only_listens_to_this_pi(self):
+        import socket  # pylint: disable=import-outside-toplevel
+        from aiohttp import web  # pylint: disable=import-outside-toplevel
+
+        with socket.socket() as probe:  # a free port
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        module = types.SimpleNamespace(web=web)
+        run_screen.add_card_screen_routes(module, lambda kind: True)
+        runner = web.AppRunner(module.web.Application())
+        await runner.setup()
+        site = module.web.TCPSite(runner, "0.0.0.0", port)  # as music-screen-api asks
+        await site.start()
+        try:
+            hosts = {urllib.parse.urlsplit(s.name).hostname for s in runner.sites
+                     if s in site._started}  # pylint: disable=protected-access
+            self.assertIn("127.0.0.1", hosts)
+            self.assertNotIn("0.0.0.0", hosts)
+            self.assertTrue(hosts <= set(run_screen.LOCAL_HOSTS))
+            _, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.close()
+        finally:
+            await site.stop()
+            await runner.cleanup()
 
 
 if __name__ == "__main__":

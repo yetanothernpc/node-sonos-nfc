@@ -236,6 +236,10 @@ framebuffer (`display/`), so there's no X server or desktop at all. Log in over 
 another console with Ctrl+Alt+F2. Set `DISPLAY_MODE=desktop` in `jukebox.env` and run the
 installer again to keep your desktop instead.
 
+The display's web server (port 8080, music-screen-api's) only listens to the Pi itself
+(`127.0.0.1` and `::1`): everything that talks to it runs on the Pi, and this way nothing else on
+your network can put pictures on the screen or read what's playing.
+
 ## Making cards
 
 The card maker is a small web app on the jukebox. Open `http://buttons.local:8090` (use your
