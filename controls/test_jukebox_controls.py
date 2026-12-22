@@ -795,7 +795,7 @@ class SettingsTest(unittest.TestCase):
     def test_low_sensitivity_makes_buttons_wait_for_a_steady_press(self):
         controls = jc.merge(jc.DEFAULT_CONTROLS, {"button_sensitivity": "low"})
         buttons = jc.build_devices(controls)[1:]
-        self.assertEqual([(b.confirm_s, b.taps) for b in buttons], [(0.06, False)] * 2)
+        self.assertEqual([(b.confirm_s, b.taps) for b in buttons], [(0.05, False)] * 2)
         normal = jc.build_devices(jc.DEFAULT_CONTROLS)[1]
         self.assertEqual((normal.confirm_s, normal.taps), (0.02, True))
         with self.assertRaises(ValueError):

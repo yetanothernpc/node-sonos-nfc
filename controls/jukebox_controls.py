@@ -44,7 +44,7 @@ DEFAULT_SETTINGS = {
     "sonos_room": "Living Room",
 }
 
-STEADY_CONFIRM_MS = 60  # button_sensitivity "low"
+STEADY_CONFIRM_MS = 50  # button_sensitivity "low"
 
 DEFAULT_CONTROLS = {
     # "auto" finds the bus the devices are on, or give the number N of /dev/i2c-N

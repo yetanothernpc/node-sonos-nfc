@@ -163,7 +163,7 @@ Controls:
   the wires can't skip a track.
 - `button_sensitivity` (default `normal`): `low` if the buttons still fire on their own, which
   loose or long I2C wiring can cause. A press then only counts if the button still reads as
-  held down 60 ms later (or `button_confirm_ms`, if longer), and the button's own "has been
+  held down 50 ms later (or `button_confirm_ms`, if longer), and the button's own "has been
   clicked" latch, which a burst of noise can set, is ignored. A very quick tap may be missed.
   The card maker's Jukebox tab has it as "Ignore very quick taps". The log
   (`journalctl -u jukebox-controls`) shows each press and what the button read, and how many
