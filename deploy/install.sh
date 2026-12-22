@@ -294,8 +294,7 @@ install_units() {
   chmod +x "$APP_DIR"/deploy/*.sh
   systemctl daemon-reload
 
-  # jukebox-screen-init skips itself unless the screen uses the old timing (screen-timing.sh).
-  local enable=(sonos-http-api jukebox-nfc jukebox-health.timer jukebox-screen-init)
+  local enable=(sonos-http-api jukebox-nfc jukebox-health.timer)
   local disable=()
   [[ "$ENABLE_CONTROLS" == 1 ]] && enable+=(jukebox-controls) || disable+=(jukebox-controls)
   [[ "$DISPLAY_MODE" == kiosk ]] && enable+=(jukebox-display) || disable+=(jukebox-display)
