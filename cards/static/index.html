@@ -497,6 +497,10 @@
               pressed</label
             >
             <label class="check"
+              ><input type="checkbox" id="steady" /> Ignore very quick taps
+              (stops the buttons firing on their own with loose wiring)</label
+            >
+            <label class="check"
               ><input type="checkbox" id="invert" /> Turn the knob the other way
               for louder</label
             >
@@ -1211,6 +1215,7 @@
         $('#qt-preset').value = q.preset || '';
         $('#beep').checked = s.reader_beep;
         $('#leds').checked = s.controls.leds;
+        $('#steady').checked = s.controls.steady_buttons;
         $('#invert').checked = s.controls.knob_invert;
         $('#step').value = s.controls.volume_step;
         $('#hold').value = s.controls.reboot_hold_s;
@@ -1243,6 +1248,7 @@
             reader_beep: $('#beep').checked,
             controls: {
               leds: $('#leds').checked,
+              steady_buttons: $('#steady').checked,
               knob_invert: $('#invert').checked,
               volume_step: Number($('#step').value),
               reboot_hold_s: Number($('#hold').value),

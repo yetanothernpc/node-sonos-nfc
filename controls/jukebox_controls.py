@@ -44,6 +44,8 @@ DEFAULT_SETTINGS = {
     "sonos_room": "Living Room",
 }
 
+STEADY_CONFIRM_MS = 60  # button_sensitivity "low"
+
 DEFAULT_CONTROLS = {
     # "auto" finds the bus the devices are on, or give the number N of /dev/i2c-N
     "i2c_bus": "auto",
@@ -69,6 +71,10 @@ DEFAULT_CONTROLS = {
     # to read it again to confirm it before acting (guards against electrical glitches)
     "button_debounce_ms": 20,
     "button_confirm_ms": 20,
+    # "low" for wiring that picks up noise: a SparkFun button press only counts if the button
+    # still reads as held STEADY_CONFIRM_MS later, and its own "has been clicked" latch (which
+    # a burst of noise can set) is ignored. A very quick tap may then be missed.
+    "button_sensitivity": "normal",
     # The knob won't turn the volume above this (0-100)
     "max_volume": 100,
     # SparkFun Qwiic Button LED brightness (0-255) when idle and briefly when pressed. With
@@ -708,11 +714,13 @@ class SparkFunButton(Device):
     UNUSED_BITS = 0xF8
 
     def __init__(self, address, action, led_idle=0, led_flash=255, button_factory=None,
-                 debounce_ms=20, confirm_ms=20, sleep=time.sleep):
+                 debounce_ms=20, confirm_ms=20, sleep=time.sleep, taps=True):
         super().__init__("Button %s" % action, address)
         self.action = action
         self.debounce_ms = debounce_ms
         self.confirm_s = confirm_ms / 1000.0
+        # False: only a press seen held down counts, not the button's "has been clicked" latch
+        self.taps = taps
         self._sleep = sleep
         self.led_idle = led_idle
         self.led_flash = led_flash
@@ -720,6 +728,9 @@ class SparkFunButton(Device):
         self._button = None
         self._was_pressed = False
         self._fired = False
+        self._released_polls = 0
+        self._glitches = 0
+        self._glitch_logged_at = float("-inf")
         self._led_off_at = None
 
     def _open(self, bus):
@@ -739,6 +750,7 @@ class SparkFunButton(Device):
         self._set_led(self.led_idle)
         self._was_pressed = False
         self._fired = False
+        self._released_polls = 2
 
     @property
     def pressed(self):
@@ -753,6 +765,17 @@ class SparkFunButton(Device):
             self._button.LED_on(brightness)
         else:
             self._button.LED_off()
+
+    def _glitch(self, status, again, now):
+        """A press that wasn't there a moment later. Logged, at most once a minute, as a clue to
+        electrical noise on the I2C wires."""
+        self._glitches += 1
+        if now - self._glitch_logged_at >= 60:
+            LOG.info("%s: ignored %d press%s not there a moment later (last: status 0x%02x, then "
+                     "%s)", self.name, self._glitches, "" if self._glitches == 1 else "es",
+                     status, "garbled" if again is None else "0x%02x" % again)
+            self._glitches = 0
+            self._glitch_logged_at = now
 
     def _read_status(self):
         status = self._button._i2c.readByte(  # pylint: disable=protected-access
@@ -771,24 +794,38 @@ class SparkFunButton(Device):
         fire = False
         if pressed and not self._was_pressed:
             fire = True
-        elif clicked and not self._fired:
+        elif clicked and not self._fired and self.taps:
             fire = True  # a tap that came and went between two polls
+        if fire and self._fired:
+            fire = False  # still the press we acted on: not yet seen fully released
+        again = None
         if fire and self.confirm_s:
             # Read again a moment later: a real press is still down, or has left the
             # "clicked" latch set; a glitch on the wires has gone
             self._sleep(self.confirm_s)
             again = self._read_status()
-            if again is None or not again & (self.PRESSED | self.CLICKED):
-                LOG.debug("%s: press not confirmed, ignoring", self.name)
+            wanted = self.PRESSED | self.CLICKED if self.taps else self.PRESSED
+            if again is None or not again & wanted:
+                self._glitch(status, again, now)
                 return False
+        if fire:
+            self._fired = True
         if clicked:
             self._button.clear_event_bits()
-            self._fired = False
-        elif fire:
-            self._fired = True
+        if pressed or clicked:
+            self._released_polls = 0
+        else:
+            # Ready for the next press only once the button reads up, with its latch clear, twice
+            # running: a garbled read, or a clear that didn't take, can't turn one press into two
+            self._released_polls += 1
+            if self._released_polls >= 2:
+                self._fired = False
         self._was_pressed = pressed
 
         if fire:
+            LOG.info("%s: %s (status 0x%02x, then 0x%02x)", self.name,
+                     "pressed" if pressed else "tapped between polls", status,
+                     again if again is not None else status)
             dispatcher.press(self.action)
             if self.led_flash:
                 self._set_led(self.led_flash)
@@ -815,6 +852,13 @@ def build_devices(controls):
             )
         )
     leds = bool(controls.get("leds", True))
+    sensitivity = controls.get("button_sensitivity", "normal")
+    if sensitivity not in ("normal", "low"):
+        raise ValueError("button_sensitivity must be 'normal' or 'low', not %r" % sensitivity)
+    confirm_ms = int(controls.get("button_confirm_ms", 20))
+    if sensitivity == "low":
+        confirm_ms = max(confirm_ms, STEADY_CONFIRM_MS)
+        LOG.info("Button sensitivity low: a press must be held %d ms", confirm_ms)
     for button in controls.get("buttons") or []:
         kind = button.get("type", "sparkfun")
         address = parse_address(button["address"])
@@ -827,7 +871,8 @@ def build_devices(controls):
                     led_idle=int(controls.get("led_idle", 0)) if leds else 0,
                     led_flash=int(controls.get("led_flash", 255)) if leds else 0,
                     debounce_ms=int(controls.get("button_debounce_ms", 20)),
-                    confirm_ms=int(controls.get("button_confirm_ms", 20)),
+                    confirm_ms=confirm_ms,
+                    taps=sensitivity != "low",
                 )
             )
         elif kind == "seesaw":

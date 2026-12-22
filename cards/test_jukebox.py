@@ -91,6 +91,10 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(restart, ["jukebox-nfc"])
         _, restart = jukebox.apply(PROTOTYPE, self.wanted(controls__leds=False))
         self.assertEqual(restart, ["jukebox-controls"])
+        out, restart = jukebox.apply(PROTOTYPE, self.wanted(controls__steady_buttons=True))
+        self.assertEqual(restart, ["jukebox-controls"])
+        self.assertEqual(out["controls"]["button_sensitivity"], "low")
+        self.assertTrue(jukebox.editable(out)["controls"]["steady_buttons"])
         _, restart = jukebox.apply(PROTOTYPE, self.wanted(display__idle_timeout_s=600))
         self.assertEqual(restart, ["jukebox-display"])
 

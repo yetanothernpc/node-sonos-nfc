@@ -306,6 +306,78 @@ class SparkFunButtonTest(unittest.TestCase):
         self.d.press.assert_called_once_with("next")
         self.assertEqual(self.hw.status, 0)
 
+    def test_a_clear_that_doesnt_take_isnt_a_second_press(self):
+        self.poll(0)
+        self.hw.status = jc.SparkFunButton.PRESSED
+        self.poll(0.1)
+        self.hw.clear_event_bits = lambda: None  # the write is lost on the wires
+        self.hw.status = jc.SparkFunButton.CLICKED
+        for t in (0.2, 0.3, 0.4):
+            self.poll(t)
+        self.d.press.assert_called_once_with("next")
+
+    def test_a_dropped_bit_while_held_isnt_a_second_press(self):
+        self.poll(0)
+        self.hw.status = jc.SparkFunButton.PRESSED
+        self.poll(0.1)
+        self.hw.reads = [0]  # one read with the "pressed" bit lost
+        self.poll(0.2)
+        self.poll(0.3)
+        self.d.press.assert_called_once_with("next")
+
+    def test_presses_after_a_release_still_work(self):
+        self.poll(0)
+        for start in (1, 2, 3):
+            self.hw.status = jc.SparkFunButton.PRESSED
+            self.poll(start)
+            self.hw.status = jc.SparkFunButton.CLICKED
+            self.poll(start + 0.1)
+            self.poll(start + 0.2)
+            self.poll(start + 0.3)
+        self.assertEqual(self.d.press.call_count, 3)
+        self.hw.status = jc.SparkFunButton.CLICKED  # a quick tap, between two polls
+        self.poll(4)
+        self.assertEqual(self.d.press.call_count, 4)
+
+    def test_ignored_presses_are_logged_once_a_minute(self):
+        self.poll(0)
+        with self.assertLogs(jc.LOG, "INFO") as logs:
+            for t in (1, 2, 3, 70):
+                self.hw.reads = [jc.SparkFunButton.PRESSED, 0]
+                self.poll(t)
+        self.d.press.assert_not_called()
+        self.assertEqual(len(logs.output), 2)
+        self.assertIn("ignored 1 press not there", logs.output[0])
+        self.assertIn("ignored 3 presses", logs.output[1])
+
+    def test_presses_are_logged_with_what_was_read(self):
+        self.poll(0)
+        self.hw.status = jc.SparkFunButton.CLICKED
+        with self.assertLogs(jc.LOG, "INFO") as logs:
+            self.poll(0.1)
+        self.assertIn("Button next: tapped between polls (status 0x02, then 0x02)", logs.output[0])
+
+    def test_steady_mode_ignores_the_clicked_latch(self):
+        self.button.taps = False
+        self.poll(0)
+        self.hw.status = jc.SparkFunButton.CLICKED  # noise set the latch, or a very quick tap
+        self.poll(0.1)
+        self.d.press.assert_not_called()
+        self.assertEqual(self.hw.status, 0)  # still cleared
+
+    def test_steady_mode_needs_the_press_still_held(self):
+        self.button.taps = False
+        self.poll(0)
+        self.hw.reads = [jc.SparkFunButton.PRESSED, jc.SparkFunButton.CLICKED]  # let go too soon
+        self.poll(0.1)
+        self.d.press.assert_not_called()
+        self.hw.status = 0
+        self.poll(0.2)
+        self.poll(0.3)
+        self.hw.status = jc.SparkFunButton.PRESSED  # a proper press
+        self.poll(0.4)
+        self.d.press.assert_called_once_with("next")
+
     def test_led_flashes_on_press(self):
         self.poll(0)
         self.hw.status = jc.SparkFunButton.CLICKED
@@ -719,6 +791,15 @@ class SettingsTest(unittest.TestCase):
         _, sparkfun, seesaw = jc.build_devices(controls)
         self.assertEqual((sparkfun.led_idle, sparkfun.led_flash), (0, 0))
         self.assertIsNone(seesaw.led_pin)
+
+    def test_low_sensitivity_makes_buttons_wait_for_a_steady_press(self):
+        controls = jc.merge(jc.DEFAULT_CONTROLS, {"button_sensitivity": "low"})
+        buttons = jc.build_devices(controls)[1:]
+        self.assertEqual([(b.confirm_s, b.taps) for b in buttons], [(0.06, False)] * 2)
+        normal = jc.build_devices(jc.DEFAULT_CONTROLS)[1]
+        self.assertEqual((normal.confirm_s, normal.taps), (0.02, True))
+        with self.assertRaises(ValueError):
+            jc.build_devices(jc.merge(jc.DEFAULT_CONTROLS, {"button_sensitivity": "high"}))
 
     def test_rejects_unknown_button_type(self):
         controls = jc.merge(jc.DEFAULT_CONTROLS, {

@@ -79,6 +79,7 @@ def editable(raw):
         "reader_beep": bool(beep),
         "controls": {
             "leds": bool(controls.get("leds", True)),
+            "steady_buttons": controls.get("button_sensitivity", "normal") == "low",
             "reboot_hold_s": int(controls.get("reboot_hold_s", 6)),
             "knob_invert": bool(encoder.get("invert", False)),
             "volume_step": int(encoder.get("volume_step", 2)),
@@ -129,6 +130,7 @@ def clean(body):
         "reader_beep": bool(body.get("reader_beep", True)),
         "controls": {
             "leds": bool(controls.get("leds", True)),
+            "steady_buttons": bool(controls.get("steady_buttons")),
             "reboot_hold_s": hold,
             "knob_invert": bool(controls.get("knob_invert")),
             "volume_step": _number(controls.get("volume_step", 2), "The volume step", 1, 10),
@@ -150,6 +152,7 @@ def apply(raw, wanted):
     out["reader_beep"] = wanted["reader_beep"]
     controls = dict(raw.get("controls") or {})
     controls["leds"] = wanted["controls"]["leds"]
+    controls["button_sensitivity"] = "low" if wanted["controls"]["steady_buttons"] else "normal"
     controls["reboot_hold_s"] = wanted["controls"]["reboot_hold_s"]
     controls["encoder"] = {**(controls.get("encoder") or {}),
                            "invert": wanted["controls"]["knob_invert"],

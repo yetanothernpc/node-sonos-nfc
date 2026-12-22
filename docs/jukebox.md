@@ -160,7 +160,14 @@ Controls:
   `press_action` is any action below. `"enabled": false` if you have no encoder.
 - `button_debounce_ms` (default 20) and `button_confirm_ms` (default 20): a SparkFun button
   press is re-read this long after it's seen and only acts if it's still there, so a glitch on
-  the wires can't skip a track. Raise them if you still get phantom presses.
+  the wires can't skip a track.
+- `button_sensitivity` (default `normal`): `low` if the buttons still fire on their own, which
+  loose or long I2C wiring can cause. A press then only counts if the button still reads as
+  held down 60 ms later (or `button_confirm_ms`, if longer), and the button's own "has been
+  clicked" latch, which a burst of noise can set, is ignored. A very quick tap may be missed.
+  The card maker's Jukebox tab has it as "Ignore very quick taps". The log
+  (`journalctl -u jukebox-controls`) shows each press and what the button read, and how many
+  presses it ignored because they weren't there a moment later.
 - `buttons`: `type` is `sparkfun` or `seesaw`. A seesaw button also needs `pin` (and optionally
   `led_pin`), e.g. `{ "type": "seesaw", "address": "0x3A", "pin": 18, "led_pin": 12, "action": "next" }`
 - Actions: `next`, `previous`, `playpause`, `play`, `pause`, `mute`, `volume_up`,
