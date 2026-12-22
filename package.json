@@ -12,7 +12,7 @@
     "test": "jest && npm run test:controls && npm run test:display && npm run test:cards",
     "start-all": "concurrently --kill-others \"npm start\" \"npm explore sonos-http-api -- npm start\"",
     "start": "node index.js",
-    "prepare": "husky || true",
+    "prepare": "command -v husky >/dev/null && husky || true",
     "format": "prettier --write . && git add -A .",
     "test:js": "jest",
     "test:controls": "python3 -m unittest discover -s controls",
