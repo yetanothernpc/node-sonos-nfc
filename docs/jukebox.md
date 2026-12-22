@@ -219,16 +219,17 @@ sudo systemctl start jukebox-update                # update now
 journalctl -u jukebox-update -u jukebox-health     # what the updater and health check did
 ```
 
-| Service                | Does                                                        |
-| ---------------------- | ----------------------------------------------------------- |
-| `sonos-http-api`       | The Sonos HTTP API on port 5005                             |
-| `jukebox-nfc`          | Reads cards                                                 |
-| `jukebox-controls`     | Buttons and volume knob                                     |
-| `jukebox-display`      | Album art, drawn to the screen with no desktop (kiosk mode) |
-| `jukebox-cards`        | The card maker web app on port 8090                         |
-| `jukebox-restart.path` | Restarts services when the card maker's Jukebox tab asks    |
-| `jukebox-health.timer` | Health check every 2 minutes                                |
-| `jukebox-update.timer` | Update nightly between 03:30 and 04:30                      |
+| Service                | Does                                                         |
+| ---------------------- | ------------------------------------------------------------ |
+| `sonos-http-api`       | The Sonos HTTP API on port 5005                              |
+| `jukebox-nfc`          | Reads cards                                                  |
+| `jukebox-controls`     | Buttons and volume knob                                      |
+| `jukebox-display`      | Album art, drawn to the screen with no desktop (kiosk mode)  |
+| `jukebox-cards`        | The card maker web app on port 8090                          |
+| `jukebox-restart.path` | Restarts services when the card maker's Jukebox tab asks     |
+| `jukebox-health.timer` | Health check every 2 minutes                                 |
+| `jukebox-update.timer` | Update nightly between 03:30 and 04:30                       |
+| `jukebox-screen-init`  | Sets up the screen's panel at boot, only with the old timing |
 
 Kiosk mode boots to the console and gives the screen to the album art: music-screen-api runs
 unchanged, but instead of opening a window it draws each screen with Pillow straight to the
@@ -397,6 +398,23 @@ The jukebox is built to fit on a 512 MB Pi 3 A+:
   minutes of the same track (`Nothing has changed for 300s, screen off` in the log). If it says
   it can't use the framebuffer, check `ls /dev/fb0`.
 - **Picture upside down or sideways**: set `"rotate"` under `display`.
+- **Screen flickers or sparkles now and then**: Pimoroni list faint flicker on some HyperPixel
+  4.0 Squares as a possible hardware fault (contact their support), but you can try the timing
+  of their old, pre-2022 driver. It reads the picture on the other edge of the pixel clock, at
+  a slightly slower clock:
+
+  ```bash
+  sudo ~/node-sonos-nfc/deploy/screen-timing.sh old && sudo reboot
+  ```
+
+  `old-normal-edge` tries the old timing with today's clock edge, and `standard` goes back to
+  Raspberry Pi OS's driver; run it with nothing after it to see which is in use. It edits
+  `config.txt` (keeping a dated copy), swapping the HyperPixel line for Raspberry Pi's generic
+  DPI driver with the old timing, plus an I2C bus on GPIO 10 and 11 for the buttons, and
+  `jukebox-screen-init` sends the panel its setup commands at boot. If the screen is blank or
+  garbled afterwards, run it with `standard` over SSH, or edit `config.txt` on the SD card from
+  another computer as it says.
+
 - **Screen goes dark but stays lit** (or doesn't light): the log says which backlight control it
   found. Try `"backlight": "gpio"` or `"sysfs"`.
 - **Run the tests**: `npm test` (needs the dev dependencies, `npm ci`, and Pillow for the display
