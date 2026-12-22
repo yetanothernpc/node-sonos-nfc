@@ -281,6 +281,111 @@
         object-fit: cover;
         flex: none;
       }
+      /* --- Jukebox tab --- */
+      #problems:empty {
+        display: none;
+      }
+      #problems {
+        background: #fff4e5;
+        border: 1px solid #f5c26b;
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 8px;
+      }
+      #problems.fine {
+        background: #ecf8f0;
+        border-color: #9bd3ad;
+      }
+      #problems ul {
+        margin: 4px 0 0;
+        padding-left: 20px;
+      }
+      .status {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+      }
+      .status .line {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-top: 1px solid var(--line);
+      }
+      .status .line:first-child {
+        border-top: 0;
+      }
+      .status .what {
+        flex: 1;
+        min-width: 0;
+      }
+      .status .value {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex: none;
+        background: #cbd5e1;
+      }
+      .dot.ok {
+        background: #2ea05a;
+      }
+      .dot.warn {
+        background: #e0a020;
+      }
+      .dot.bad {
+        background: #d64545;
+      }
+      #services-box {
+        margin-top: 8px;
+      }
+      #services-box summary {
+        cursor: pointer;
+        padding: 6px 2px;
+        font-weight: 600;
+      }
+      fieldset {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #fff;
+        padding: 10px 14px 14px;
+        margin: 0 0 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      legend {
+        font-weight: 600;
+        padding: 0 4px;
+      }
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: #111;
+        font-size: 15px;
+      }
+      .check input {
+        width: auto;
+      }
+      .pair {
+        display: flex;
+        gap: 10px;
+      }
+      .pair label {
+        flex: 1;
+      }
+      select {
+        width: 100%;
+        font: inherit;
+        padding: 9px 10px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: #fff;
+      }
       #writer .actions button.small {
         background: rgba(255, 255, 255, 0.92);
       }
@@ -295,7 +400,8 @@
       <nav>
         <button data-tab="add" class="on">Add</button>
         <button data-tab="cards">Cards</button>
-        <button data-tab="settings">Settings</button>
+        <button data-tab="jukebox">Jukebox</button>
+        <button data-tab="settings">Spotify</button>
       </nav>
     </header>
     <main>
@@ -327,6 +433,97 @@
       <section id="cards">
         <div id="writer"></div>
         <div id="card-list"></div>
+      </section>
+
+      <section id="jukebox">
+        <div id="problems"></div>
+        <h2>How it's doing</h2>
+        <div id="status" class="status"><div class="line">Checking…</div></div>
+        <details id="services-box">
+          <summary>
+            Services <span id="services-count" class="hint"></span>
+          </summary>
+          <div id="services" class="status"></div>
+        </details>
+        <div class="actions">
+          <button id="reboot" class="small danger" type="button">
+            Restart the Pi
+          </button>
+        </div>
+
+        <h2>Settings</h2>
+        <form id="jb-form">
+          <fieldset>
+            <legend>Quiet time</legend>
+            <label class="check"
+              ><input type="checkbox" id="qt-on" /> Quiet time every
+              night</label
+            >
+            <div class="pair">
+              <label>From <input type="time" id="qt-start" required /></label>
+              <label>Until <input type="time" id="qt-end" required /></label>
+            </div>
+            <label
+              >During quiet time, a card…
+              <select id="qt-mode">
+                <option value="normal">plays its music as normal</option>
+                <option value="say">says a message instead</option>
+                <option value="command">runs a Sonos command instead</option>
+              </select>
+            </label>
+            <label id="qt-say-row"
+              >Message <input id="qt-say" placeholder="Go to bed!"
+            /></label>
+            <label id="qt-command-row"
+              >Command
+              <input id="qt-command" placeholder="command:say/Go to bed!"
+            /></label>
+            <label
+              >When quiet time starts, play
+              <select id="qt-preset"></select>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>Card reader</legend>
+            <label class="check"
+              ><input type="checkbox" id="beep" /> Beep when a card is
+              read</label
+            >
+          </fieldset>
+          <fieldset>
+            <legend>Buttons and knob</legend>
+            <label class="check"
+              ><input type="checkbox" id="leds" /> Light the buttons when
+              pressed</label
+            >
+            <label class="check"
+              ><input type="checkbox" id="invert" /> Turn the knob the other way
+              for louder</label
+            >
+            <div class="pair">
+              <label
+                >Volume change per click
+                <input type="number" id="step" min="1" max="10" required
+              /></label>
+              <label
+                >Hold back + next to restart (seconds, 0 = off)
+                <input type="number" id="hold" min="0" max="30" required
+              /></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Screen</legend>
+            <label
+              >Goes dark when nothing has changed for (minutes, 0 = never)
+              <input type="number" id="idle" min="0" max="1440" required />
+            </label>
+          </fieldset>
+          <button class="primary">Save</button>
+          <p class="hint">
+            Saving restarts only the parts of the jukebox that use what changed.
+            Music on Sonos keeps playing.
+          </p>
+        </form>
       </section>
 
       <section id="settings">
@@ -420,6 +617,10 @@
           loadWriter();
         }
         if (tab === 'settings') loadSettings();
+        if (tab === 'jukebox') {
+          loadStatus();
+          loadJukeboxSettings();
+        }
         updateBar();
       }
       document
@@ -745,6 +946,320 @@
       }
 
       // --- settings ---
+      // --- jukebox: status ---
+      // Times come from the Pi as seconds since 1970, so the phone's time zone doesn't matter
+      const parseTime = (seconds) =>
+        seconds ? new Date(seconds * 1000) : null;
+      function ago(date) {
+        if (!date) return '';
+        const s = Math.max(0, (Date.now() - date) / 1000);
+        if (s < 90) return 'just now';
+        if (s < 5400) return `${Math.round(s / 60)} min ago`;
+        if (s < 2 * 86400) return `${Math.round(s / 3600)} h ago`;
+        return `${Math.round(s / 86400)} days ago`;
+      }
+      function when(date) {
+        if (!date) return '';
+        return date.toLocaleString(undefined, {
+          weekday: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      }
+      function duration(seconds) {
+        seconds = Math.max(0, seconds);
+        const d = Math.floor(seconds / 86400);
+        const h = Math.floor((seconds % 86400) / 3600);
+        const m = Math.floor((seconds % 3600) / 60);
+        return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+      }
+      const line = (dot, what, value, extra = '') =>
+        `<div class="line"><span class="dot ${dot}"></span><div class="what">${esc(
+          what
+        )}<div class="value">${esc(value)}</div></div>${extra}</div>`;
+
+      function renderStatus(st) {
+        const p = $('#problems');
+        p.classList.toggle('fine', !st.problems.length);
+        p.innerHTML = st.problems.length
+          ? `<strong>Needs a look</strong><ul>${st.problems
+              .map((x) => `<li>${esc(x)}</li>`)
+              .join('')}</ul>`
+          : '<strong>All good</strong>';
+
+        const rows = [];
+        const so = st.sonos || {};
+        rows.push(
+          so.error
+            ? line('bad', `Sonos: ${so.room}`, "Can't reach it")
+            : so.room_found
+              ? line(
+                  'ok',
+                  `Sonos: ${so.room}`,
+                  `${(so.playing || '').toLowerCase().replace('_', ' ') || 'found'}` +
+                    (so.volume != null ? `, volume ${so.volume}` : '')
+                )
+              : line(
+                  'bad',
+                  `Sonos: ${so.room}`,
+                  so.rooms
+                    ? `Not found. Rooms: ${so.rooms.join(', ')}`
+                    : 'Checking…'
+                )
+        );
+        const r = st.reader;
+        rows.push(
+          !r
+            ? line('', 'Card reader', 'Unknown')
+            : r.readers
+              ? line(
+                  'ok',
+                  'Card reader',
+                  r.last_card
+                    ? `Plugged in. Last card ${ago(new Date(r.last_card.at))}`
+                    : 'Plugged in'
+                )
+              : line('bad', 'Card reader', 'Not plugged in')
+        );
+        const b = st.buttons;
+        rows.push(
+          !b
+            ? line('', 'Buttons and knob', 'Unknown')
+            : b.offline && b.offline.length
+              ? line(
+                  'warn',
+                  'Buttons and knob',
+                  `Not answering: ${b.offline.join(', ')}`
+                )
+              : line('ok', 'Buttons and knob', 'All answering')
+        );
+        if (st.screen)
+          rows.push(
+            line(
+              'ok',
+              'Screen',
+              st.screen.dark ? 'Dark (nothing changing)' : 'On'
+            )
+          );
+
+        const services = [];
+        for (const sv of st.services) {
+          if (!sv.enabled && sv.state !== 'active') continue;
+          const ok = sv.state === 'active';
+          const since = parseTime(sv.since);
+          const value = ok
+            ? `Running for ${since ? duration((Date.now() - since) / 1000) : '?'}` +
+              (sv.restarts ? `, restarted ${sv.restarts}×` : '')
+            : `${sv.state}${sv.detail ? ` (${sv.detail})` : ''}`;
+          services.push(
+            line(
+              ok ? (sv.restarts > 3 ? 'warn' : 'ok') : 'bad',
+              sv.name,
+              value,
+              `<button class="small" data-restart="${esc(sv.unit)}">Restart</button>`
+            )
+          );
+        }
+
+        const up = st.update || {};
+        const v = up.version || {};
+        rows.push(
+          line(
+            up.rolled_back ? 'warn' : 'ok',
+            'Software',
+            v.commit
+              ? `${v.commit} from ${v.date}${v.branch && v.branch !== 'main' ? ` (${v.branch})` : ''}`
+              : 'Unknown'
+          )
+        );
+        if (up.on || up.last)
+          rows.push(
+            line(
+              up.result && up.result !== 'success' ? 'warn' : 'ok',
+              'Nightly update',
+              [
+                up.last &&
+                  `Last ${ago(parseTime(up.last))}` +
+                    (up.result && up.result !== 'success'
+                      ? ` (${up.result})`
+                      : ''),
+                up.next && `next ${when(parseTime(up.next))}`,
+              ]
+                .filter(Boolean)
+                .join(', ') || 'Off'
+            )
+          );
+        const sy = st.system || {};
+        rows.push(
+          line(
+            sy.power && sy.power.length ? 'bad' : 'ok',
+            `Pi (${sy.hostname || '?'})`,
+            [
+              sy.up_s != null && `up ${duration(sy.up_s)}`,
+              sy.temp_c != null && `${Math.round(sy.temp_c)}°C`,
+              sy.power && sy.power.length ? sy.power.join('; ') : 'power OK',
+            ]
+              .filter(Boolean)
+              .join(', ')
+          )
+        );
+        rows.push(
+          line(
+            sy.disk_gb && sy.disk_gb.free < 1 ? 'bad' : 'ok',
+            'Memory and SD card',
+            [
+              sy.memory_mb &&
+                `${sy.memory_mb.free} of ${sy.memory_mb.total} MB memory free`,
+              sy.disk_gb &&
+                `${sy.disk_gb.free} GB of ${sy.disk_gb.total} GB free`,
+            ]
+              .filter(Boolean)
+              .join(', ')
+          )
+        );
+        if (sy.wifi)
+          rows.push(
+            line(
+              sy.wifi === 'weak' ? 'warn' : 'ok',
+              'Wi-Fi',
+              `${sy.wifi} (${sy.wifi_dbm} dBm)`
+            )
+          );
+        $('#status').innerHTML = rows.join('');
+        const running = st.services.filter(
+          (sv) => sv.state === 'active'
+        ).length;
+        $('#services-count').textContent =
+          `${running} of ${services.length} running`;
+        $('#services').innerHTML = services.join('');
+      }
+
+      async function loadStatus() {
+        clearTimeout(loadStatus.timer);
+        if (!$('#jukebox').classList.contains('on')) return;
+        try {
+          renderStatus(await api('GET', '/api/jukebox/status'));
+        } catch (err) {
+          $('#status').innerHTML = line('bad', "Couldn't check", err.message);
+        }
+        loadStatus.timer = setTimeout(loadStatus, 5000);
+      }
+      async function restart(service, what) {
+        if (!confirm(`Restart ${what}?`)) return;
+        try {
+          await api('POST', '/api/jukebox/restart', { service });
+          toast(
+            service === 'reboot'
+              ? 'Restarting the Pi: back in about a minute'
+              : `Restarting ${what}…`
+          );
+          setTimeout(loadStatus, 3000);
+        } catch (err) {
+          toast(err.message, 5000);
+        }
+      }
+      $('#services').addEventListener('click', (e) => {
+        const button = e.target.closest('[data-restart]');
+        if (button)
+          restart(
+            button.dataset.restart,
+            button.closest('.line').querySelector('.what').firstChild
+              .textContent
+          );
+      });
+      $('#reboot').addEventListener('click', () => restart('reboot', 'the Pi'));
+
+      // --- jukebox: settings ---
+      const SAY = 'command:say/';
+      function showQuietMode() {
+        const mode = $('#qt-mode').value;
+        $('#qt-say-row').hidden = mode !== 'say';
+        $('#qt-command-row').hidden = mode !== 'command';
+      }
+      $('#qt-mode').addEventListener('change', showQuietMode);
+
+      async function loadJukeboxSettings() {
+        let s;
+        try {
+          s = await api('GET', '/api/jukebox/settings');
+        } catch (err) {
+          return toast(err.message, 5000);
+        }
+        const q = s.quiet_time;
+        $('#qt-on').checked = q.enabled;
+        $('#qt-start').value = q.start.padStart(5, '0');
+        $('#qt-end').value = q.end.padStart(5, '0');
+        const cmd = q.card_command || '';
+        $('#qt-mode').value = !cmd
+          ? 'normal'
+          : cmd.startsWith(SAY)
+            ? 'say'
+            : 'command';
+        $('#qt-say').value = cmd.startsWith(SAY) ? cmd.slice(SAY.length) : '';
+        $('#qt-command').value = cmd && !cmd.startsWith(SAY) ? cmd : '';
+        showQuietMode();
+        const presets = [
+          ...new Set([...(s.presets || []), q.preset].filter(Boolean)),
+        ];
+        $('#qt-preset').innerHTML =
+          '<option value="">nothing</option>' +
+          presets
+            .map(
+              (p) => `<option value="${esc(p)}">the ${esc(p)} preset</option>`
+            )
+            .join('');
+        $('#qt-preset').value = q.preset || '';
+        $('#beep').checked = s.reader_beep;
+        $('#leds').checked = s.controls.leds;
+        $('#invert').checked = s.controls.knob_invert;
+        $('#step').value = s.controls.volume_step;
+        $('#hold').value = s.controls.reboot_hold_s;
+        $('#idle').value = Math.round(s.display.idle_timeout_s / 60);
+      }
+
+      const NAMES = {
+        'jukebox-nfc': 'the card reader program',
+        'jukebox-controls': 'the buttons',
+        'jukebox-display': 'the screen',
+      };
+      $('#jb-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const mode = $('#qt-mode').value;
+        const card_command =
+          mode === 'say'
+            ? $('#qt-say').value.trim() && SAY + $('#qt-say').value.trim()
+            : mode === 'command'
+              ? $('#qt-command').value.trim()
+              : '';
+        try {
+          const res = await api('POST', '/api/jukebox/settings', {
+            quiet_time: {
+              enabled: $('#qt-on').checked,
+              start: $('#qt-start').value,
+              end: $('#qt-end').value,
+              card_command,
+              preset: $('#qt-preset').value,
+            },
+            reader_beep: $('#beep').checked,
+            controls: {
+              leds: $('#leds').checked,
+              knob_invert: $('#invert').checked,
+              volume_step: Number($('#step').value),
+              reboot_hold_s: Number($('#hold').value),
+            },
+            display: { idle_timeout_s: Number($('#idle').value) * 60 },
+          });
+          toast(
+            res.restarted.length
+              ? `Saved. Restarting ${res.restarted.map((n) => NAMES[n] || n).join(' and ')}`
+              : 'Saved (nothing changed)'
+          );
+          setTimeout(loadStatus, 4000);
+        } catch (err) {
+          toast(err.message, 5000);
+        }
+      });
+
       async function loadSettings() {
         try {
           const s = await api('GET', '/api/settings');

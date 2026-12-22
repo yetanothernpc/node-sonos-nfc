@@ -191,6 +191,24 @@ software can reach. To turn one off for good:
 
 ## Day to day
 
+The easiest way to see how the jukebox is doing, or to change its everyday settings, is the
+**Jukebox** tab of the card maker (`http://buttons.local:8090`, on your phone):
+
+- **How it's doing:** Sonos and your room, the card reader and the last card read, the
+  buttons, the screen, the software version and nightly update, and the Pi's temperature,
+  power supply, memory, SD card and Wi-Fi. Anything that needs a look is listed at the top.
+  Under **Services**, each part has a Restart button; there's also **Restart the Pi**.
+- **Settings:** quiet time (the hours, what a card does then, and the preset to start), the
+  reader's beep, the button lights, the knob's direction and step, the restart hold, and how
+  long until the screen goes dark. Saving writes `usersettings.json` (keeping the last version
+  as `usersettings.json.bak`) and restarts only the parts that use what changed; music on
+  Sonos carries on. Everything else in the file is left as it is.
+
+The card maker doesn't run as root, so it can't restart anything itself: it leaves the names
+in `/run/jukebox/restart-request`, and `jukebox-restart.path` starts a small root script
+(`deploy/restart-requested.sh`) that restarts only the services on its fixed list. Anyone on
+your home network can open the card maker, so they can use these too.
+
 To restart the Pi from the jukebox itself, hold the previous and next buttons together for 6
 seconds. (Pressing them also skips a track each way first: buttons act the moment they go down.)
 
@@ -208,6 +226,7 @@ journalctl -u jukebox-update -u jukebox-health     # what the updater and health
 | `jukebox-controls`     | Buttons and volume knob                                     |
 | `jukebox-display`      | Album art, drawn to the screen with no desktop (kiosk mode) |
 | `jukebox-cards`        | The card maker web app on port 8090                         |
+| `jukebox-restart.path` | Restarts services when the card maker's Jukebox tab asks    |
 | `jukebox-health.timer` | Health check every 2 minutes                                |
 | `jukebox-update.timer` | Update nightly between 03:30 and 04:30                      |
 

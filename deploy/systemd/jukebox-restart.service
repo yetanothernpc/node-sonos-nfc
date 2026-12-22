@@ -1,0 +1,8 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+# Restarts the services named in /run/jukebox/restart-request, from a fixed list
+[Unit]
+Description=Restart jukebox services the card maker asked for
+
+[Service]
+Type=oneshot
+ExecStart=@APP_DIR@/deploy/restart-requested.sh

@@ -1,0 +1,11 @@
+# Installed by node-sonos-nfc deploy/install.sh (@APP_DIR@/deploy/systemd)
+# When the card maker asks for services to restart (its settings were saved, or a Restart
+# button was pressed), start jukebox-restart.service to do it
+[Unit]
+Description=Restart jukebox services when the card maker asks
+
+[Path]
+PathExists=/run/jukebox/restart-request
+
+[Install]
+WantedBy=multi-user.target

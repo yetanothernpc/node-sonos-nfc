@@ -298,7 +298,8 @@ install_units() {
   local disable=()
   [[ "$ENABLE_CONTROLS" == 1 ]] && enable+=(jukebox-controls) || disable+=(jukebox-controls)
   [[ "$DISPLAY_MODE" == kiosk ]] && enable+=(jukebox-display) || disable+=(jukebox-display)
-  [[ "$ENABLE_CARDS" == 1 ]] && enable+=(jukebox-cards) || disable+=(jukebox-cards)
+  [[ "$ENABLE_CARDS" == 1 ]] && enable+=(jukebox-cards jukebox-restart.path) ||
+    disable+=(jukebox-cards jukebox-restart.path)
   [[ "$AUTO_UPDATE" == 1 ]] && enable+=(jukebox-update.timer) || disable+=(jukebox-update.timer)
 
   systemctl enable "${enable[@]}"
@@ -311,6 +312,7 @@ install_units() {
     systemctl restart "$service"
   done
   systemctl start jukebox-health.timer
+  [[ "$ENABLE_CARDS" == 1 ]] && systemctl start jukebox-restart.path
   [[ "$AUTO_UPDATE" == 1 ]] && systemctl start jukebox-update.timer
   return 0
 }

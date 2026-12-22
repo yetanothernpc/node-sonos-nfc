@@ -19,6 +19,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import jukebox  # noqa: E402  pylint: disable=wrong-import-position
 import print_sheet  # noqa: E402  pylint: disable=wrong-import-position
 import spotify  # noqa: E402  pylint: disable=wrong-import-position
 import writer  # noqa: E402  pylint: disable=wrong-import-position
@@ -286,7 +287,8 @@ def card_json(card):
                                  "number", "album_uri", "has_details", "edited")}
 
 
-def make_app(maker):
+def make_app(maker, box=None):
+    """The web app. `box` (a jukebox.Jukebox) adds the Jukebox tab's status and settings."""
     routes = web.RouteTableDef()
 
     def error(message, status=400):
@@ -476,10 +478,48 @@ def make_app(maker):
             raise web.HTTPForbidden()
         return web.json_response(await maker.writer.event(await request.json()))
 
+    if box is not None:
+        add_jukebox_routes(routes, box, error)
+
     app = web.Application(client_max_size=64 * 1024)
     app.add_routes(routes)
     app.router.add_static("/static/", STATIC)
     return app
+
+
+def add_jukebox_routes(routes, box, error):
+    @routes.get("/api/jukebox/status")
+    async def jukebox_status(_request):
+        return web.json_response(await box.status())
+
+    @routes.get("/api/jukebox/settings")
+    async def jukebox_settings(_request):
+        try:
+            settings = box.settings()
+        except (OSError, ValueError) as err:
+            return error("Couldn't read the settings: %s" % err, 500)
+        return web.json_response({**settings, "presets": await box.presets()})
+
+    @routes.post("/api/jukebox/settings")
+    async def save_jukebox_settings(request):
+        try:
+            restarted = box.save(await request.json())
+        except jukebox.SettingsError as err:
+            return error(str(err))
+        except (OSError, ValueError) as err:
+            return error("Couldn't save the settings: %s" % err, 500)
+        return web.json_response({"restarted": restarted})
+
+    @routes.post("/api/jukebox/restart")
+    async def jukebox_restart(request):
+        body = await request.json()
+        try:
+            box.restart(str(body.get("service", "")))
+        except jukebox.SettingsError as err:
+            return error(str(err))
+        except OSError as err:
+            return error("Couldn't ask for the restart: %s" % err, 500)
+        return web.json_response({"ok": True})
 
 
 async def run(state_dir, settings_file):
@@ -489,7 +529,9 @@ async def run(state_dir, settings_file):
     async with aiohttp.ClientSession(timeout=spotify.TIMEOUT) as http:
         maker = CardMaker(state_dir, settings, http=http)
         maker.make_writer(http)
-        runner = web.AppRunner(make_app(maker), access_log=None)
+        box = jukebox.Jukebox(settings_file, os.environ.get("JUKEBOX_RUNTIME_DIR"), state_dir,
+                              os.path.dirname(HERE), http=http)
+        runner = web.AppRunner(make_app(maker, box), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", int(settings["port"])).start()
         LOG.info("Card maker on port %s%s", settings["port"], "" if maker.spotify else

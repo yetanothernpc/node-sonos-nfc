@@ -55,6 +55,9 @@ Everything below is new, and described in full in [docs/jukebox.md](docs/jukebox
   edit the text, and print A4 sheets of fold-over cards with the artwork on one side and the
   artist, album and track list on the other. Then write each printed card's NFC sticker with
   the jukebox's own reader, guided by its screen, and test it straight away.
+- **A Jukebox tab in the card maker:** how everything is doing (Sonos, reader, buttons,
+  screen, updates, power supply, temperature) with Restart buttons, and the everyday settings
+  (quiet time, beep, button lights, knob, screen timeout), saved to `usersettings.json`.
 - **Tests:** Python tests for the controls, display and card maker, more JavaScript tests, and a shellcheck
   run, all in CI.
 
