@@ -314,6 +314,14 @@ class SparkFunButtonTest(unittest.TestCase):
         self.poll(0.1 + jc.LED_FLASH_S + 0.01)
         self.assertEqual(self.hw.led, 0)
 
+    def test_no_flash_when_flash_is_zero(self):
+        self.button.led_flash = 0
+        self.poll(0)
+        self.hw.status = jc.SparkFunButton.CLICKED
+        self.poll(0.1)
+        self.d.press.assert_called_once_with("next")
+        self.assertEqual(self.hw.led, 0)
+
     def test_reconnects_after_dropping_off_the_bus(self):
         self.poll(0)
         self.assertTrue(self.button.online)
@@ -386,6 +394,17 @@ class HoldToRebootTest(unittest.TestCase):
         self.hold()
         self.run_for(0.5)
         self.assertEqual(self.hw["next"].led, 0)
+
+    def test_with_leds_off_nothing_lights_but_the_restart_still_works(self):
+        for button in self.buttons:
+            button.led_flash = button.led_idle = 0
+        self.hold("previous", "next")
+        seen = set()
+        for _ in range(65):
+            self.run_for(0.1)
+            seen.update(hw.led for hw in self.hw.values())
+        self.assertEqual(seen, {0})
+        self.assertEqual(len(self.reboots), 1)
 
     def test_letting_go_early_cancels(self):
         self.hold("previous", "next")
@@ -689,6 +708,17 @@ class SettingsTest(unittest.TestCase):
         devices = jc.build_devices(controls)
         self.assertIsInstance(devices[0], jc.SeesawEncoder)
         self.assertIsInstance(devices[1], jc.SeesawButton)
+
+    def test_leds_false_turns_every_button_led_off(self):
+        controls = jc.merge(jc.DEFAULT_CONTROLS, {
+            "leds": False, "led_idle": 40,
+            "buttons": [{"address": "0x6F", "action": "previous"},
+                        {"type": "seesaw", "address": "0x3A", "pin": 18, "action": "next",
+                         "led_pin": 12}],
+        })
+        _, sparkfun, seesaw = jc.build_devices(controls)
+        self.assertEqual((sparkfun.led_idle, sparkfun.led_flash), (0, 0))
+        self.assertIsNone(seesaw.led_pin)
 
     def test_rejects_unknown_button_type(self):
         controls = jc.merge(jc.DEFAULT_CONTROLS, {

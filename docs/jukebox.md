@@ -169,9 +169,25 @@ Controls:
 - `reboot_hold_s` (default 6): hold the previous and next buttons together this long to restart
   the Pi; their LEDs blink while you hold, and letting go cancels. 0 turns it off.
   `reboot_buttons` (default `["previous", "next"]`) picks the buttons by their action.
-- `led_idle`, `led_flash` (0-255): SparkFun button LED brightness when idle and when pressed
+- `led_idle`, `led_flash` (0-255): SparkFun button LED brightness when idle and when pressed.
+  `"leds": false` keeps the button LEDs off all the time, including the warning blink while
+  you hold buttons to restart the Pi (the restart still works). The boards' power LEDs are
+  wired straight to the power, so software can't switch them: see
+  [Turning off the power LEDs](#turning-off-the-power-leds).
 - `poll_interval_ms` (40) and `active_poll_interval_ms` (10): how often the devices are read,
   idle and just after use
+
+### Turning off the power LEDs
+
+The small LED on each board that lights whenever it has power isn't connected to anything
+software can reach. To turn one off for good:
+
+- **Adafruit rotary encoder:** cut the trace between the two pads of the jumper marked **LED**
+  on the back with a craft knife. A blob of solder across the pads turns it back on.
+- **SparkFun Qwiic Button:** look on the back for a jumper marked **LED** or **PWR**; if there
+  is one, cut it the same way.
+- **No jumper, or you'd rather not cut:** cover the LED with a dab of black nail varnish or a
+  small piece of black electrical tape.
 
 ## Day to day
 

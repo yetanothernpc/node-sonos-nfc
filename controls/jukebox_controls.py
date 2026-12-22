@@ -71,7 +71,9 @@ DEFAULT_CONTROLS = {
     "button_confirm_ms": 20,
     # The knob won't turn the volume above this (0-100)
     "max_volume": 100,
-    # SparkFun Qwiic Button LED brightness (0-255) when idle and briefly when pressed
+    # SparkFun Qwiic Button LED brightness (0-255) when idle and briefly when pressed. With
+    # "leds": false they never light, not even to warn while holding buttons to restart the Pi
+    "leds": True,
     "led_idle": 0,
     "led_flash": 255,
     # Hold all of these buttons (by action) this long to restart the Pi; 0 turns it off
@@ -743,8 +745,8 @@ class SparkFunButton(Device):
         return self.online and self._was_pressed
 
     def set_indicator(self, on):
-        if self.online:
-            self._set_led((self.led_flash or 255) if on else self.led_idle)
+        if self.online and self.led_flash:  # a flash of 0 means the LED stays as it is
+            self._set_led(self.led_flash if on else self.led_idle)
 
     def _set_led(self, brightness):
         if brightness:
@@ -812,6 +814,7 @@ def build_devices(controls):
                 press_action=encoder.get("press_action", "playpause"),
             )
         )
+    leds = bool(controls.get("leds", True))
     for button in controls.get("buttons") or []:
         kind = button.get("type", "sparkfun")
         address = parse_address(button["address"])
@@ -821,14 +824,14 @@ def build_devices(controls):
                 SparkFunButton(
                     address,
                     action,
-                    led_idle=int(controls.get("led_idle", 0)),
-                    led_flash=int(controls.get("led_flash", 255)),
+                    led_idle=int(controls.get("led_idle", 0)) if leds else 0,
+                    led_flash=int(controls.get("led_flash", 255)) if leds else 0,
                     debounce_ms=int(controls.get("button_debounce_ms", 20)),
                     confirm_ms=int(controls.get("button_confirm_ms", 20)),
                 )
             )
         elif kind == "seesaw":
-            led = button.get("led_pin")
+            led = button.get("led_pin") if leds else None
             devices.append(
                 SeesawButton(
                     address, int(button["pin"]), action,
