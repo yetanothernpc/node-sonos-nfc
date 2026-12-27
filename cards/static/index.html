@@ -425,7 +425,8 @@
         <p class="hint">
           In Spotify, use Share → Copy link on an album, song, podcast episode
           or playlist, then paste it here. Or paste a BBC Sounds programme's
-          link to download it onto the jukebox.
+          link to download it onto the jukebox, or a programme's episodes page
+          (bbc.co.uk/programmes/…/episodes) to download them all as an album.
         </p>
         <div id="results" class="list"></div>
         <button id="more" class="small" hidden>Show more</button>
@@ -703,8 +704,16 @@
 
       async function addCard(link) {
         const bbc = isBbcLink(link);
+        const album = /bbc\.co\.uk\/programmes\/[a-z0-9]+\/episodes/i.test(
+          link
+        );
         if (bbc)
-          toast('Downloading from BBC Sounds… this can take a minute', 600000);
+          toast(
+            album
+              ? "Downloading every episode… this can take a while. The card appears when it's done, even if you close this page"
+              : 'Downloading from BBC Sounds… this can take a minute',
+            3600000
+          );
         try {
           const { card, duplicate } = await api('POST', '/api/cards', { link });
           toast(

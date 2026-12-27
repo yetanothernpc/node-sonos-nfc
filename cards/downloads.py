@@ -8,6 +8,10 @@ A card for a download holds "local:<file>", e.g. local:m0012abc.m4a. The files a
 read-only with Samba as "Jukebox" (deploy/install.sh), which is added to Sonos as a music
 library, so Sonos reads the title and artwork saved in each file. The card reader turns the card
 into x-file-cifs://<this Pi>/Jukebox/<file> and tells Sonos to play it.
+
+A programme's episodes page (bbc.co.uk/programmes/<id>/episodes) makes an album: every episode,
+oldest first, in a folder of its own, e.g. local:p0pnv4mx/ holding 001-<episode>.m4a and so on.
+Its card queues them all, so next and previous skip between episodes.
 """
 
 import asyncio
@@ -15,11 +19,17 @@ import json
 import logging
 import os
 import re
+import shutil
 
 LINK = re.compile(r"https?://(?:www\.)?bbc\.co\.uk/(?:sounds/play|programmes)/([a-z0-9]{8,15})\b",
                   re.IGNORECASE)
+SERIES = re.compile(r"https?://(?:www\.)?bbc\.co\.uk/programmes/([a-z0-9]{8,15})/episodes\b",
+                    re.IGNORECASE)
+PID = re.compile(r"^[a-z0-9]{8,15}$")
 FILE = re.compile(r"^[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")
+EPISODE_FILE = re.compile(r"^\d{3}-[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")
 TIMEOUT_S = 30 * 60
+MAX_EPISODES = 40
 LOG = logging.getLogger("jukebox-cards")
 
 
@@ -27,8 +37,19 @@ class DownloadError(Exception):
     pass
 
 
+def find_series(text):
+    """(episodes page link, programme id) for a programme's episodes page, or None."""
+    found = SERIES.search(text or "")
+    if not found:
+        return None
+    pid = found.group(1).lower()
+    return "https://www.bbc.co.uk/programmes/%s/episodes/player" % pid, pid
+
+
 def find_link(text):
     """(link, programme id) from pasted or shared text, or None."""
+    if find_series(text):
+        return None
     found = LINK.search(text or "")
     if not found:
         return None
@@ -62,6 +83,32 @@ def card_details(info, file_name):
     }
 
 
+def show_and_episode(info):
+    episode = info.get("episode") or info.get("title") or ""
+    show = info.get("series") or ""
+    if show and episode.startswith(show + " - "):
+        episode = episode[len(show) + 3:]
+    return show, episode.strip()
+
+
+def album_details(infos, pid, page_title=""):
+    """An album card's details: the show on the top line, how many episodes on the second, and
+    the episodes as its track list."""
+    show = next((s for s, _ in map(show_and_episode, infos) if s), "")
+    if not show:  # the page's title is like "Show - Available now - BBC Radio 4"
+        show = (page_title or "").split(" - ")[0].strip()
+    episodes = [show_and_episode(info)[1] or "Episode %d" % n for n, info in enumerate(infos, 1)]
+    return {
+        "kind": "local",
+        "uri": "local:%s/" % pid,
+        "title": (show or "BBC Sounds")[:200],
+        "subtitle": "%d episode%s" % (len(infos), "" if len(infos) == 1 else "s"),
+        "tracks": [e[:200] for e in episodes],
+        "art_url": next((i.get("thumbnail") for i in infos if i.get("thumbnail")), None),
+        "album_uri": None,
+    }
+
+
 class Downloader:
     def __init__(self, media_dir, ytdlp, ffmpeg_dir=None, run=None):
         self.media_dir = media_dir
@@ -82,23 +129,35 @@ class Downloader:
         return os.path.join(self.media_dir, file_name)
 
     def remove(self, uri):
-        path = self.path((uri or "").partition("local:")[2])
+        name = (uri or "").partition("local:")[2]
+        if name.endswith("/") and PID.match(name[:-1]):  # an album's folder
+            shutil.rmtree(os.path.join(self.media_dir, name[:-1]), ignore_errors=True)
+            return
+        path = self.path(name)
         if path:
             try:
                 os.remove(path)
             except OSError:
                 pass
 
-    def command(self, link, pid):
+    def command(self, link, pid, out=None, track=None):
         cmd = [self.ytdlp, "--no-playlist", "--quiet", "--no-warnings", "--no-progress",
                "--no-simulate", "--no-part", "--no-mtime", "--restrict-filenames",
-               "-f", "ba[ext=m4a]/ba", "-o", os.path.join(self.media_dir, pid + ".%(ext)s"),
+               "-f", "ba[ext=m4a]/ba",
+               "-o", out or os.path.join(self.media_dir, pid + ".%(ext)s"),
                # title, show and artwork in the file, which Sonos's music library reads
                "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg",
                "--print", "after_move:%()j"]
+        if track:  # an album's episode: the show as the album, in order
+            cmd += ["--parse-metadata", "%(series,uploader)s:%(meta_album)s",
+                    "--parse-metadata", "%d:%%(meta_track)s" % track]
         if self.ffmpeg_dir:
             cmd += ["--ffmpeg-location", self.ffmpeg_dir]
         return cmd + [link]
+
+    def list_command(self, link):
+        return [self.ytdlp, "--flat-playlist", "--dump-single-json", "--quiet", "--no-warnings",
+                link]
 
     @staticmethod
     async def _run_process(cmd):
@@ -123,7 +182,16 @@ class Downloader:
         if self._lock.locked():
             raise DownloadError("Another programme is downloading: try again when it's done")
         async with self._lock:
-            code, out, err = await self._run(self.command(link, pid))
+            info = await self._fetch(self.command(link, pid))
+        file_name = os.path.basename(info.get("filepath") or "")
+        if not self.path(file_name) or not os.path.exists(self.path(file_name)):
+            raise DownloadError("Downloaded, but the file is missing or oddly named (%s)"
+                                % (file_name or "no name"))
+        return card_details(info, file_name)
+
+    async def _fetch(self, cmd):
+        """Run yt-dlp; what it printed last, as JSON."""
+        code, out, err = await self._run(cmd)
         if code != 0:
             lines = [line for line in err.splitlines() if line.strip()]
             for line in lines[-20:]:
@@ -131,11 +199,53 @@ class Downloader:
             last = lines[-1:] or ["no details"]
             raise DownloadError("Couldn't download it (%s)" % last[0].replace("ERROR: ", "")[:300])
         try:
-            info = json.loads(out.strip().splitlines()[-1])
+            return json.loads(out.strip().splitlines()[-1])
         except (ValueError, IndexError) as error:
             raise DownloadError("Downloaded, but couldn't read what it was") from error
-        file_name = os.path.basename(info.get("filepath") or "")
-        if not self.path(file_name) or not os.path.exists(self.path(file_name)):
-            raise DownloadError("Downloaded, but the file is missing or oddly named (%s)"
-                                % (file_name or "no name"))
-        return card_details(info, file_name)
+
+    async def download_series(self, text):
+        """Download every episode on a programme's episodes page (the oldest MAX_EPISODES),
+        oldest first, as an album. Returns its card details."""
+        found = find_series(text)
+        if not found:
+            raise DownloadError("That doesn't look like a BBC programme's episodes page")
+        if not self.available:
+            raise DownloadError("Downloading isn't set up: run sudo deploy/install.sh")
+        link, pid = found
+        if self._lock.locked():
+            raise DownloadError("Another programme is downloading: try again when it's done")
+        async with self._lock:
+            listing = await self._fetch(self.list_command(link))
+            ids = []
+            for entry in listing.get("entries") or []:
+                eid = str((entry or {}).get("id") or "").lower()
+                if PID.match(eid) and eid not in ids:
+                    ids.append(eid)
+            if not ids:
+                raise DownloadError("There are no episodes to download on that page")
+            ids = list(reversed(ids))[:MAX_EPISODES]  # the page lists the newest first
+            LOG.info("Downloading %d episodes of %s", len(ids), pid)
+            # into a hidden folder first (Samba doesn't show it), so a card for an earlier
+            # download keeps working until this one is complete
+            work = os.path.join(self.media_dir, "." + pid)
+            shutil.rmtree(work, ignore_errors=True)
+            os.makedirs(work)
+            try:
+                infos = []
+                for track, eid in enumerate(ids, 1):
+                    out = os.path.join(work, "%03d-%s.%%(ext)s" % (track, eid))
+                    info = await self._fetch(self.command(
+                        "https://www.bbc.co.uk/programmes/" + eid, eid, out, track))
+                    name = os.path.basename(info.get("filepath") or "")
+                    if not EPISODE_FILE.match(name) or not os.path.exists(
+                            os.path.join(work, name)):
+                        raise DownloadError("Downloaded, but an episode's file is missing or "
+                                            "oddly named (%s)" % (name or "no name"))
+                    infos.append(info)
+                final = os.path.join(self.media_dir, pid)
+                shutil.rmtree(final, ignore_errors=True)
+                os.rename(work, final)
+            except BaseException:
+                shutil.rmtree(work, ignore_errors=True)
+                raise
+        return album_details(infos, pid, listing.get("title"))

@@ -37,6 +37,24 @@ class FakeYtdlp:
         return 0, json.dumps({**self.info, "filepath": path}) + "\n", ""
 
 
+class FakeSeries(FakeYtdlp):
+    """yt-dlp for an episodes page: lists the episodes (newest first, as the page does), then
+    downloads each one."""
+
+    def __init__(self, ids, **kw):
+        super().__init__(**kw)
+        self.ids = ids
+
+    async def __call__(self, cmd):
+        if "--flat-playlist" in cmd:
+            self.commands.append(cmd)
+            return 0, json.dumps({"title": "Story Time - Available now",
+                                  "entries": [{"id": i} for i in self.ids]}) + "\n", ""
+        eid = cmd[-1].rsplit("/", 1)[1]
+        self.info = {**INFO, "episode": "Episode " + eid}
+        return await super().__call__(cmd)
+
+
 def downloader(tmp, fake):
     ytdlp = os.path.join(tmp, "yt-dlp")
     with open(ytdlp, "w", encoding="utf-8") as f:
@@ -71,6 +89,48 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cmd[-1], "https://www.bbc.co.uk/programmes/m0012abc")
         self.assertIn("ba[ext=m4a]/ba", cmd)
         self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "media", "m0012abc.m4a")))
+
+    def test_finds_episodes_pages(self):
+        page = "https://www.bbc.co.uk/programmes/p0pnv4mx/episodes/player"
+        self.assertEqual(downloads.find_series(page + "?page=2"), (page, "p0pnv4mx"))
+        self.assertIsNone(downloads.find_link(page))  # not one programme
+        self.assertIsNone(downloads.find_series(LINK))
+
+    async def test_downloads_an_album_oldest_first(self):
+        fake = FakeSeries(["p0cccccc", "p0bbbbbb", "p0aaaaaa", "p0bbbbbb"])
+        loader = downloader(self.tmp.name, fake)
+        details = await loader.download_series(
+            "https://www.bbc.co.uk/programmes/p0pnv4mx/episodes/player")
+        self.assertEqual(details["uri"], "local:p0pnv4mx/")
+        self.assertEqual(details["title"], "Story Time")
+        self.assertEqual(details["subtitle"], "3 episodes")
+        self.assertEqual(details["tracks"],
+                         ["Episode p0aaaaaa", "Episode p0bbbbbb", "Episode p0cccccc"])
+        album = os.path.join(self.tmp.name, "media", "p0pnv4mx")
+        self.assertEqual(sorted(os.listdir(album)),
+                         ["001-p0aaaaaa.m4a", "002-p0bbbbbb.m4a", "003-p0cccccc.m4a"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "media", ".p0pnv4mx")))
+        third = fake.commands[3]
+        self.assertIn("3:%(meta_track)s", third)
+        loader.remove(details["uri"])
+        self.assertFalse(os.path.exists(album))
+
+    async def test_a_failed_episode_keeps_the_old_album(self):
+        loader = downloader(self.tmp.name, FakeSeries(["p0aaaaaa"]))
+        page = "https://www.bbc.co.uk/programmes/p0pnv4mx/episodes"
+        await loader.download_series(page)
+        loader._run = FakeSeries(["p0aaaaaa"], code=1, err="ERROR: [bbc] gone")  # pylint: disable=protected-access
+
+        async def listing_then_fail(cmd, fake=loader._run):  # pylint: disable=protected-access
+            if "--flat-playlist" in cmd:
+                return 0, json.dumps({"entries": [{"id": "p0aaaaaa"}]}), ""
+            return await fake(cmd)
+        loader._run = listing_then_fail  # pylint: disable=protected-access
+        with self.assertRaisesRegex(downloads.DownloadError, "gone"):
+            await loader.download_series(page)
+        media = os.path.join(self.tmp.name, "media")
+        self.assertEqual(os.listdir(os.path.join(media, "p0pnv4mx")), ["001-p0aaaaaa.m4a"])
+        self.assertFalse(os.path.exists(os.path.join(media, ".p0pnv4mx")))
 
     async def test_title_without_the_show_name(self):
         details = downloads.card_details({"title": "Desert Island Discs - Jane", "series":

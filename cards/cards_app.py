@@ -239,14 +239,17 @@ class CardMaker:
         return self.store.get(card_id), duplicate
 
     async def add(self, text):
+        if downloads.find_series(text):
+            return await self.add_download(text, self.downloads.download_series)
         if downloads.find_link(text):
             return await self.add_download(text)
         return await self._add_uri(*await self.resolve(text))
 
-    async def add_download(self, text):
-        """Download a BBC Sounds programme and make a card that plays the copy on the Pi."""
+    async def add_download(self, text, download=None):
+        """Download a BBC Sounds programme (or all of a programme's episodes, as an album) and
+        make a card that plays the copy on the Pi."""
         try:
-            details = await self.downloads.download(text)
+            details = await (download or self.downloads.download)(text)
         except downloads.DownloadError as err:
             LOG.warning("Download of %s failed: %s", text.strip()[:200], err)
             raise

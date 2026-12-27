@@ -343,6 +343,11 @@ below, with the programme's artwork. The card holds `local:<file>`, e.g. `local:
 and plays the copy whenever it's read, long after the programme has gone from BBC Sounds.
 
 - It takes a minute or two. One download runs at a time.
+- A programme's episodes page (`https://www.bbc.co.uk/programmes/<id>/episodes/player`) makes an
+  album: every episode on it (the oldest 40, at most), oldest first, in a folder of its own,
+  tagged with the show as the album. Its card holds `local:<id>/`, lists the episodes as its
+  tracks, and queues them all in order, so next and previous skip between episodes. Downloading
+  them takes a while; the card appears when they're all done, even if you close the page.
 - The files are kept in `/var/lib/jukebox/media` until you delete the card.
 - The Sonos speakers play the files from a read-only shared folder on the Pi, `Jukebox`, which
   Sonos treats as part of your music library, so it shows each programme's title and artwork.
