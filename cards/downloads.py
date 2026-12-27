@@ -10,6 +10,7 @@ into this Pi's address for /media/<file> (served by the card maker), and tells S
 
 import asyncio
 import json
+import logging
 import os
 import re
 
@@ -18,6 +19,7 @@ LINK = re.compile(r"https?://(?:www\.)?bbc\.co\.uk/(?:sounds/play|programmes)/([
 FILE = re.compile(r"^[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")
 TYPES = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".mp3": "audio/mpeg", ".aac": "audio/aac"}
 TIMEOUT_S = 30 * 60
+LOG = logging.getLogger("jukebox-cards")
 
 
 class DownloadError(Exception):
@@ -120,7 +122,10 @@ class Downloader:
         async with self._lock:
             code, out, err = await self._run(self.command(link, pid))
         if code != 0:
-            last = [line for line in err.splitlines() if line.strip()][-1:] or ["no details"]
+            lines = [line for line in err.splitlines() if line.strip()]
+            for line in lines[-20:]:
+                LOG.warning("yt-dlp: %s", line)
+            last = lines[-1:] or ["no details"]
             raise DownloadError("Couldn't download it (%s)" % last[0].replace("ERROR: ", "")[:300])
         try:
             info = json.loads(out.strip().splitlines()[-1])

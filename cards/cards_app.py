@@ -245,7 +245,11 @@ class CardMaker:
 
     async def add_download(self, text):
         """Download a BBC Sounds programme and make a card that plays the copy on the Pi."""
-        details = await self.downloads.download(text)
+        try:
+            details = await self.downloads.download(text)
+        except downloads.DownloadError as err:
+            LOG.warning("Download of %s failed: %s", text.strip()[:200], err)
+            raise
         existing = self.store.find_uri(details["uri"])
         if existing:  # downloaded again: refresh that card rather than make another
             card_id = existing[0]["id"]

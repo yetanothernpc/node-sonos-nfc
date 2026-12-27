@@ -129,6 +129,7 @@ After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-co
 - `reader_beep` (default true): false turns off the card reader's beep (ACR122U and similar)
   from the first card after the reader is plugged in. That first card still beeps.
 - `quiet_time`: a nightly window, e.g. for a child's bedtime:
+
   ```json
   "quiet_time": {
     "enabled": true,
@@ -148,6 +149,7 @@ After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-co
   - Times use the Pi's time zone: check it with `timedatectl` (set it with
     `sudo raspi-config`, Localisation Options).
   - The older `quietTime…` and `cardReaderBeepDisabled` settings from the prototype still work.
+
 - Card screens: when a card is read the screen shows a "Thinking…" picture until the new music's
   art arrives (10 s at most); when a card can't be read or Sonos refuses it, an error picture
   for 5 s. They're `display/images/splash.jpg` and `error.jpg`; to use your own, set
