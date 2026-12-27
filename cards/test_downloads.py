@@ -106,9 +106,9 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(details["subtitle"], "3 episodes")
         self.assertEqual(details["tracks"],
                          ["Episode p0aaaaaa", "Episode p0bbbbbb", "Episode p0cccccc"])
-        album = os.path.join(self.tmp.name, "media", "p0pnv4mx")
-        self.assertEqual(sorted(os.listdir(album)),
-                         ["001-p0aaaaaa.m4a", "002-p0bbbbbb.m4a", "003-p0cccccc.m4a"])
+        album = os.path.join(self.tmp.name, "media", "Story Time (p0pnv4mx)")
+        self.assertEqual(sorted(os.listdir(album)), [
+            "01 Episode p0aaaaaa.m4a", "02 Episode p0bbbbbb.m4a", "03 Episode p0cccccc.m4a"])
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "media", ".p0pnv4mx")))
         third = fake.commands[3]
         self.assertIn("3:%(meta_track)s", third)
@@ -147,7 +147,8 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(downloads.DownloadError, "gone"):
             await loader.download_series(page)
         media = os.path.join(self.tmp.name, "media")
-        self.assertEqual(os.listdir(os.path.join(media, "p0pnv4mx")), ["001-p0aaaaaa.m4a"])
+        self.assertEqual(os.listdir(os.path.join(media, "Story Time (p0pnv4mx)")),
+                         ["01 Episode p0aaaaaa.m4a"])
         self.assertFalse(os.path.exists(os.path.join(media, ".p0pnv4mx")))
 
     async def test_a_second_download_waits_its_turn(self):
@@ -174,6 +175,21 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(order, ["https://www.bbc.co.uk/programmes/m0012abc",
                                  "https://www.bbc.co.uk/programmes/m0012abd"])
         self.assertEqual((loader.busy, loader.waiting), (False, 0))
+
+    def test_safe_names(self):
+        self.assertEqual(downloads.safe_name("CBeebies Panto: Treasure Island!"),
+                         "CBeebies Panto Treasure Island")
+        self.assertEqual(downloads.safe_name("Café / Ünder ../the sea"), "Cafe Under the sea")
+        self.assertEqual(downloads.safe_name("…"), "")
+
+    async def test_downloading_again_replaces_the_album(self):
+        media = os.path.join(self.tmp.name, "media")
+        os.makedirs(os.path.join(media, "Old Name (p0pnv4mx)"))
+        os.makedirs(os.path.join(media, "Another (p0zzzzzz)"))
+        loader = downloader(self.tmp.name, FakeSeries(["p0aaaaaa"]))
+        await loader.download_series("https://www.bbc.co.uk/programmes/p0pnv4mx/episodes")
+        self.assertEqual(sorted(os.listdir(media)),
+                         ["Another (p0zzzzzz)", "Story Time (p0pnv4mx)"])
 
     async def test_title_without_the_show_name(self):
         details = downloads.card_details({"title": "Desert Island Discs - Jane", "series":

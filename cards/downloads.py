@@ -10,7 +10,9 @@ library, so Sonos reads the title and artwork saved in each file. The card reade
 into x-file-cifs://<this Pi>/Jukebox/<file> and tells Sonos to play it.
 
 A programme's episodes page (bbc.co.uk/programmes/<id>/episodes) makes an album: every episode,
-in the order the page lists them, in a folder of its own, e.g. local:p0pnv4mx/ holding 001-<episode>.m4a and so on.
+in the order the page lists them, in a folder named for the show with the id in brackets, e.g.
+"Story Time (p0pnv4mx)" holding "01 The Owl.m4a" and so on. Its card holds just local:p0pnv4mx/,
+so the names can be long without filling the card.
 Its card queues them all, so next and previous skip between episodes.
 """
 
@@ -21,6 +23,7 @@ import logging
 import os
 import re
 import shutil
+import unicodedata
 
 LINK = re.compile(r"https?://(?:www\.)?bbc\.co\.uk/(?:sounds/play|programmes)/([a-z0-9]{8,15})\b",
                   re.IGNORECASE)
@@ -28,7 +31,7 @@ SERIES = re.compile(r"https?://(?:www\.)?bbc\.co\.uk/programmes/([a-z0-9]{8,15})
                     re.IGNORECASE)
 PID = re.compile(r"^[a-z0-9]{8,15}$")
 FILE = re.compile(r"^[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")
-EPISODE_FILE = re.compile(r"^\d{3}-[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")
+EPISODE_FILE = re.compile(r"^\d{3}-[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")  # while downloading
 TIMEOUT_S = 30 * 60
 MAX_EPISODES = 40
 LOG = logging.getLogger("jukebox-cards")
@@ -92,6 +95,25 @@ def show_and_episode(info):
     return show, episode.strip()
 
 
+def safe_name(text, limit=80):
+    """Text as a file or folder name that Samba, Sonos and the card reader are all happy with:
+    plain letters, digits, spaces and a little punctuation."""
+    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode()
+    text = re.sub(r"[^A-Za-z0-9 _,.'-]+|\.{2,}", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" .-_,'")
+    return text[:limit].rstrip(" .-_,'")
+
+
+def album_folders(media_dir, pid):
+    """The folders holding the album with this id: "Show (id)"."""
+    try:
+        names = os.listdir(media_dir)
+    except OSError:
+        return []
+    return [os.path.join(media_dir, n) for n in names
+            if n.endswith("(%s)" % pid)]
+
+
 def page_show(page_title):
     """The show's name from an episodes page's title, like "Show - Available now - BBC Sounds"."""
     return (page_title or "").split(" - ")[0].strip()[:200]
@@ -136,7 +158,8 @@ class Downloader:
     def remove(self, uri):
         name = (uri or "").partition("local:")[2]
         if name.endswith("/") and PID.match(name[:-1]):  # an album's folder
-            shutil.rmtree(os.path.join(self.media_dir, name[:-1]), ignore_errors=True)
+            for folder in album_folders(self.media_dir, name[:-1]):
+                shutil.rmtree(folder, ignore_errors=True)
             return
         path = self.path(name)
         if path:
@@ -279,9 +302,18 @@ class Downloader:
                     infos.append(info)
                     LOG.info("Downloaded episode %d of %d: %s", track, len(ids),
                              show_and_episode(info)[1] or eid)
-                final = os.path.join(self.media_dir, pid)
-                shutil.rmtree(final, ignore_errors=True)
-                os.rename(work, final)
+                # name the files and folder for the episodes and the show
+                width = max(2, len(str(len(infos))))
+                for track, info in enumerate(infos, 1):
+                    old = os.path.join(work, os.path.basename(info["filepath"]))
+                    title = safe_name(show_and_episode(info)[1]) or "Episode %d" % track
+                    new = "%0*d %s%s" % (width, track, title, os.path.splitext(old)[1])
+                    os.rename(old, os.path.join(work, new))
+                for folder in album_folders(self.media_dir, pid):
+                    shutil.rmtree(folder, ignore_errors=True)
+                show = safe_name(album) if album != pid else ""
+                os.rename(work, os.path.join(self.media_dir,
+                                             "%s (%s)" % (show or "BBC Sounds", pid)))
             except BaseException:
                 shutil.rmtree(work, ignore_errors=True)
                 raise

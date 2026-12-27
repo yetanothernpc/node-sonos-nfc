@@ -346,7 +346,9 @@ and plays the copy whenever it's read, long after the programme has gone from BB
   a time, in the order you pasted them.
 - A programme's episodes page (`https://www.bbc.co.uk/programmes/<id>/episodes/player`) makes an
   album: every episode on it (the first 40, at most), in the order the page lists them (the BBC
-  gives no episode numbers to sort by), in a folder of its own,
+  gives no episode numbers to sort by), in a folder named for the show (e.g.
+  `CBeebies Panto Treasure Island (p0pnv4mx)`, holding `01 Treasure Island Pantomime.m4a` and so
+  on),
   tagged with the show as the album. Its card holds `local:<id>/`, lists the episodes as its
   tracks, and queues them all in order, so next and previous skip between episodes. Downloading
   them takes a while; the card appears when they're all done, even if you close the page.
