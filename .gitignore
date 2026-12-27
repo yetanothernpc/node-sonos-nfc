@@ -6,6 +6,7 @@ usersettings.json
 jukebox.env
 sonos-http-api.settings.json
 .venv/
+.venv-downloads/
 .staging/
 node_modules.old/
 __pycache__/

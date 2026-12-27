@@ -21,8 +21,10 @@ Restart=always
 RestartSec=5
 RestartSteps=5
 RestartMaxDelaySec=60
-MemoryHigh=80M
-MemoryMax=150M
+# The card maker itself needs about 35 MB; downloading a BBC Sounds programme runs yt-dlp and
+# ffmpeg for a minute or two, which count towards these too
+MemoryHigh=200M
+MemoryMax=400M
 # Making cards is never urgent: let the music and the knob go first
 Nice=10
 

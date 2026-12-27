@@ -35,6 +35,7 @@ main() {
   esac
 
   update_app
+  update_downloads
   if [[ "$DISPLAY_MODE" != none && "$UPDATE_SCREEN" == 1 && -d "$SCREEN_DIR/.git" ]]; then
     update_screen
   fi
@@ -213,6 +214,14 @@ install_python_deps() {
   [[ -x "$APP_DIR/.venv/bin/pip" ]] || return 0
   as_user "$APP_DIR/.venv/bin/pip" install --quiet --disable-pip-version-check --no-deps \
     -r "$APP_DIR/controls/requirements.txt" || warn "Couldn't install the controls' Python packages"
+}
+
+# yt-dlp: the BBC changes its site now and then, and only an up-to-date yt-dlp keeps up. It's
+# run afresh for each download, so nothing needs restarting.
+update_downloads() {
+  [[ "$ENABLE_CARDS" == 1 && -x "$APP_DIR/.venv-downloads/bin/pip" ]] || return 0
+  as_user "$APP_DIR/.venv-downloads/bin/pip" install --quiet --disable-pip-version-check \
+    --upgrade yt-dlp mutagen || warn "Couldn't update yt-dlp"
 }
 
 # --- music-screen-api -----------------------------------------------------------------------

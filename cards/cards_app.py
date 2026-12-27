@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Jukebox card maker: a small web app on the home network.
 
-Find music on Spotify, collect it as cards, print them on A4, and write them with the
-jukebox's card reader. Open http://<pi>.local:8090 on a phone or computer.
+Find music on Spotify (or download BBC Sounds programmes), collect it as cards, print them on
+A4, and write them with the jukebox's card reader. Open http://<pi>.local:8090 on a phone or computer.
 """
 
 import asyncio
@@ -19,6 +19,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import downloads  # noqa: E402  pylint: disable=wrong-import-position
 import jukebox  # noqa: E402  pylint: disable=wrong-import-position
 import print_sheet  # noqa: E402  pylint: disable=wrong-import-position
 import spotify  # noqa: E402  pylint: disable=wrong-import-position
@@ -27,11 +28,14 @@ from store import Store  # noqa: E402  pylint: disable=wrong-import-position
 
 LOG = logging.getLogger("jukebox-cards")
 STATIC = os.path.join(HERE, "static")
+# yt-dlp, for BBC Sounds downloads: in its own virtual environment (deploy/install.sh)
+YTDLP = os.path.join(os.path.dirname(HERE), ".venv-downloads", "bin", "yt-dlp")
 
 
 def load_settings(path):
     defaults = {"port": 8090, "market": "GB", "display_api": "http://127.0.0.1:8080",
-                "card_writer_port": 8091}
+                "card_writer_port": 8091,
+                "ytdlp": YTDLP}
     try:
         with open(path, encoding="utf-8") as f:
             everything = json.load(f)
@@ -57,6 +61,9 @@ class CardMaker:
         self.http = http  # aiohttp session for artwork and short links
         self.spotify = None
         self.writer = None  # a writer.WriterSession, once there's a web session to talk with
+        self.downloads = downloads.Downloader(
+            os.path.join(state_dir, "media"),
+            settings.get("ytdlp") or YTDLP)
         self._load_credentials()
 
     def make_writer(self, http):
@@ -160,8 +167,8 @@ class CardMaker:
     async def refresh(self, card_id):
         """Fetch Spotify's details for a card into the temporary cache."""
         card = self.store.get(card_id)
-        if card is None:
-            return None
+        if card is None or card["kind"] == "local":  # a download's details are ours to keep
+            return card
         kind, spotify_id = spotify.parse_link(card["uri"])
         details = await self.need_spotify().card(kind, spotify_id)
         self.store.save_details(card_id, details)
@@ -232,7 +239,29 @@ class CardMaker:
         return self.store.get(card_id), duplicate
 
     async def add(self, text):
+        if downloads.find_link(text):
+            return await self.add_download(text)
         return await self._add_uri(*await self.resolve(text))
+
+    async def add_download(self, text):
+        """Download a BBC Sounds programme and make a card that plays the copy on the Pi."""
+        details = await self.downloads.download(text)
+        existing = self.store.find_uri(details["uri"])
+        if existing:  # downloaded again: refresh that card rather than make another
+            card_id = existing[0]["id"]
+        else:
+            card_id = self.store.add(details["kind"], details["uri"])
+        self.store.save_details(card_id, details)
+        await self.fetch_art(card_id, details.get("art_url"))
+        LOG.info("Downloaded %s for card %d", details["uri"], card_id)
+        return self.store.get(card_id), bool(existing)
+
+    def delete(self, card_id):
+        card = self.store.get(card_id)
+        self.store.delete(card_id)
+        self._remove_art(card_id)
+        if card and card["kind"] == "local":
+            self.downloads.remove(card["uri"])
 
     async def import_playlist(self, text):
         kind, spotify_id = await self.resolve(text)
@@ -361,7 +390,7 @@ def make_app(maker, box=None):
                 return web.json_response({"playlist": name, "added": added,
                                           "skipped": skipped})
             card, duplicate = await maker.add(body.get("link") or body.get("uri") or "")
-        except spotify.SpotifyError as err:
+        except (spotify.SpotifyError, downloads.DownloadError) as err:
             return error(str(err))
         return web.json_response({"card": card_json(card), "duplicate": duplicate})
 
@@ -371,7 +400,7 @@ def make_app(maker, box=None):
         try:
             card, _ = await maker.add(request.query.get("link", ""))
             raise web.HTTPFound("/#added-%d" % card["id"])
-        except spotify.SpotifyError as err:
+        except (spotify.SpotifyError, downloads.DownloadError) as err:
             raise web.HTTPFound("/#error-" + urllib.parse.quote(str(err))) from err
 
     @routes.patch("/api/cards/{id}")
@@ -404,12 +433,18 @@ def make_app(maker, box=None):
     @routes.delete("/api/cards/{id}")
     async def delete_card(request):
         number = card_id(request)
-        maker.store.delete(number)
-        try:
-            os.remove(maker.art_path(number))
-        except OSError:
-            pass
+        maker.delete(number)
         return web.json_response({"deleted": number})
+
+    @routes.get("/media/{name}")
+    async def media(request):
+        """A downloaded programme, for the Sonos speakers to play (a local: card)."""
+        name = request.match_info["name"]
+        path = maker.downloads.path(name)
+        if not path or not os.path.exists(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={
+            "Content-Type": downloads.TYPES[os.path.splitext(name)[1]]})
 
     @routes.get("/art/{id}.jpg")
     async def art(request):

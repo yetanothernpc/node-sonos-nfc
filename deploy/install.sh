@@ -35,6 +35,7 @@ main() {
   configure_settings
   install_app
   install_controls
+  install_downloads
   install_screen
   install_units
   log ""
@@ -48,6 +49,18 @@ main() {
   elif [[ "$NEEDS_REBOOT" == 1 ]]; then
     log "Reboot to finish setting up: sudo reboot"
   fi
+}
+
+# yt-dlp, for the card maker's BBC Sounds downloads, in its own virtual environment: it has to
+# be kept up to date (update.sh does, nightly), and nothing else should move with it
+install_downloads() {
+  [[ "$ENABLE_CARDS" == 1 ]] || return 0
+  log "== Installing yt-dlp, for BBC Sounds downloads"
+  if [[ ! -x "$APP_DIR/.venv-downloads/bin/python" ]]; then
+    as_user python3 -m venv "$APP_DIR/.venv-downloads"
+  fi
+  as_user "$APP_DIR/.venv-downloads/bin/pip" install --quiet --disable-pip-version-check \
+    --upgrade yt-dlp mutagen || warn "Couldn't install yt-dlp: BBC Sounds downloads won't work"
 }
 
 install_packages() {
@@ -68,6 +81,8 @@ install_packages() {
   if [[ "$ENABLE_CARDS" == 1 ]]; then
     # Card maker: web server, PDF sheets, and Andika, a font made for children learning to read
     packages+=(python3-aiohttp python3-pil python3-reportlab fonts-sil-andika fonts-dejavu-core)
+    # BBC Sounds downloads: ffmpeg tidies up what yt-dlp downloads
+    packages+=(ffmpeg)
   fi
   [[ "$OS_SECURITY_UPDATES" == 1 ]] && packages+=(unattended-upgrades)
 

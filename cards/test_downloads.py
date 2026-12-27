@@ -1,0 +1,141 @@
+"""Tests for BBC Sounds downloads: the downloader, with a fake yt-dlp, and the card maker's use of
+it. Nothing is fetched from the BBC."""
+
+import json
+import os
+import stat
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import downloads  # noqa: E402  pylint: disable=wrong-import-position
+from test_cards import AppTestCase  # noqa: E402  pylint: disable=wrong-import-position
+
+LINK = "https://www.bbc.co.uk/sounds/play/m0012abc"
+INFO = {"title": "Story Time - The Owl Who Was Afraid", "series": "Story Time",
+        "episode": "The Owl Who Was Afraid", "duration": 1500, "release_date": "20261201",
+        "description": "An owl  learns to love\nthe dark.",
+        "thumbnail": None}
+
+
+class FakeYtdlp:
+    """Stands in for running yt-dlp: writes the file where it was told to, and prints the info."""
+
+    def __init__(self, info=None, code=0, err="", ext="m4a"):
+        self.info, self.code, self.err, self.ext = info or INFO, code, err, ext
+        self.commands = []
+
+    async def __call__(self, cmd):
+        self.commands.append(cmd)
+        if self.code:
+            return self.code, "", self.err
+        path = cmd[cmd.index("-o") + 1].replace("%(ext)s", self.ext)
+        with open(path, "wb") as f:
+            f.write(b"audio")
+        return 0, json.dumps({**self.info, "filepath": path}) + "\n", ""
+
+
+def downloader(tmp, fake):
+    ytdlp = os.path.join(tmp, "yt-dlp")
+    with open(ytdlp, "w", encoding="utf-8") as f:
+        f.write("#!/bin/sh\n")
+    os.chmod(ytdlp, stat.S_IRWXU)
+    return downloads.Downloader(os.path.join(tmp, "media"), ytdlp, run=fake)
+
+
+class DownloaderTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_finds_bbc_sounds_links(self):
+        self.assertEqual(downloads.find_link("Listen: " + LINK + "?partner=x"), (LINK, "m0012abc"))
+        self.assertEqual(downloads.find_link("https://www.bbc.co.uk/programmes/M0012ABC"),
+                         (LINK, "m0012abc"))
+        self.assertIsNone(downloads.find_link("https://open.spotify.com/album/abc"))
+        self.assertIsNone(downloads.find_link("https://www.bbc.co.uk/sounds/play/../x"))
+
+    async def test_downloads_and_describes_the_programme(self):
+        fake = FakeYtdlp()
+        details = await downloader(self.tmp.name, fake).download(LINK)
+        self.assertEqual(details["uri"], "local:m0012abc.m4a")
+        self.assertEqual(details["title"], "Story Time")
+        self.assertEqual(details["subtitle"], "The Owl Who Was Afraid")
+        self.assertEqual(details["tracks"], ["An owl learns to love the dark. (25 minutes)"])
+        self.assertIn("--embed-thumbnail", fake.commands[0])
+        cmd = fake.commands[0]
+        self.assertEqual(cmd[-1], LINK)
+        self.assertIn("ba[ext=m4a]/ba", cmd)
+        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "media", "m0012abc.m4a")))
+
+    async def test_title_without_the_show_name(self):
+        details = downloads.card_details({"title": "Desert Island Discs - Jane", "series":
+                                          "Desert Island Discs"}, "p0abcdef.m4a")
+        self.assertEqual((details["title"], details["subtitle"]), ("Desert Island Discs", "Jane"))
+        long = downloads.card_details({"title": "x", "description": "word " * 100}, "p0abcdef.m4a")
+        self.assertLessEqual(len(long["tracks"][0]), 300)
+        self.assertTrue(long["tracks"][0].endswith("…"))
+
+    async def test_failures_say_why(self):
+        fake = FakeYtdlp(code=1, err="ERROR: [bbc] m0012abc: This programme is not available\n")
+        with self.assertRaisesRegex(downloads.DownloadError, "This programme is not available"):
+            await downloader(self.tmp.name, fake).download(LINK)
+        with self.assertRaisesRegex(downloads.DownloadError, "doesn't look like"):
+            await downloader(self.tmp.name, fake).download("https://example.com/x")
+        with self.assertRaisesRegex(downloads.DownloadError, "oddly named"):
+            await downloader(self.tmp.name, FakeYtdlp(ext="webm")).download(LINK)
+        missing = downloads.Downloader(os.path.join(self.tmp.name, "m"), "/nonexistent/yt-dlp")
+        with self.assertRaisesRegex(downloads.DownloadError, "install.sh"):
+            await missing.download(LINK)
+
+    def test_only_serves_its_own_files(self):
+        d = downloader(self.tmp.name, FakeYtdlp())
+        self.assertTrue(d.path("m0012abc.m4a").endswith("/media/m0012abc.m4a"))
+        for bad in ("../cards.db", "m0012abc.m4a/../../x", "x.m4a", "m0012abc.sh", ""):
+            self.assertIsNone(d.path(bad), bad)
+
+
+class DownloadCardsTest(AppTestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.fake = FakeYtdlp()
+        self.maker.downloads = downloader(self.tmp.name, self.fake)
+
+    async def test_a_bbc_link_makes_a_card_for_the_download(self):
+        card = await self.add(LINK)  # no Spotify credentials needed
+        self.assertEqual((card["kind"], card["uri"]), ("local", "local:m0012abc.m4a"))
+        self.assertEqual(card["subtitle"], "The Owl Who Was Afraid")
+        r = await self.client.get("/media/m0012abc.m4a")
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.headers["Content-Type"], "audio/mp4")
+        self.assertEqual(await r.read(), b"audio")
+        self.assertEqual((await self.client.get("/media/..%2Fcards%2Fcards.db")).status, 404)
+
+    async def test_downloading_again_updates_the_same_card(self):
+        first = await self.add(LINK)
+        r = await self.client.post("/api/cards", json={"link": LINK})
+        body = await r.json()
+        self.assertTrue(body["duplicate"])
+        self.assertEqual(body["card"]["id"], first["id"])
+
+    async def test_its_details_are_kept_and_deleting_removes_the_file(self):
+        card = await self.add(LINK)
+        self.now += 400 * 86400  # long past when Spotify's data would have gone
+        self.maker.expire()
+        r = await self.client.get("/api/cards")
+        (listed,) = (await r.json())["cards"]
+        self.assertEqual(listed["subtitle"], "The Owl Who Was Afraid")
+        await self.client.delete("/api/cards/%d" % card["id"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "media", "m0012abc.m4a")))
+
+    async def test_a_failed_download_is_reported(self):
+        self.fake.code, self.fake.err = 1, "ERROR: geo-restricted"
+        r = await self.client.post("/api/cards", json={"link": LINK})
+        self.assertEqual(r.status, 400)
+        self.assertIn("geo-restricted", (await r.json())["error"])
+
+
+if __name__ == "__main__":
+    sys.exit(unittest.main())

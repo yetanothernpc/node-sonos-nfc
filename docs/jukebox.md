@@ -138,6 +138,7 @@ After editing, restart what you changed, e.g. `sudo systemctl restart jukebox-co
     "preset": "bedtime"
   }
   ```
+
   - `card_command`: during the window any card plays this instead of its own music. Leave it
     `""` to let cards play as normal.
   - `preset`: a Sonos HTTP API preset (a file in `presets/`, e.g. `presets/bedtime.json`)
@@ -329,6 +330,25 @@ text for 30 days after the last edit). If it's needed again, it is fetched again
 pages are never
 scraped. Check Spotify's [Developer Policy](https://developer.spotify.com/policy) yourself if
 you're unsure about printing artwork for your own cards.
+
+### BBC Sounds programmes
+
+Paste a BBC Sounds programme's link (`https://www.bbc.co.uk/sounds/play/…`, from Share → Copy
+link) into the Add box. The card maker downloads it onto the Pi with
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), as endkb's SoundsDownloadScript does, and makes a
+card for the copy: the show on the top line, the episode on the second and its description
+below, with the programme's artwork. The card holds `local:<file>`, e.g. `local:m0012abc.m4a`,
+and plays the copy whenever it's read, long after the programme has gone from BBC Sounds.
+
+- It takes a minute or two. One download runs at a time.
+- The files are kept in `/var/lib/jukebox/media` until you delete the card.
+- The Sonos speakers fetch the file from the card maker (`http://<the Pi's address>:8090/media/…`),
+  so the card maker has to be running. The card reader works out the Pi's address each time,
+  because Sonos can't look up `.local` names; set `"local_media_url"` in `usersettings.json` if
+  it picks the wrong one.
+- BBC Sounds is UK-only, and changes now and then: the nightly update keeps yt-dlp up to date.
+- The BBC's terms only allow downloads in their own app, so this is for your own listening at
+  home; don't share the files.
 
 ### Adding from your iPhone's share menu
 

@@ -169,8 +169,10 @@ class Store:
         """Card IDs whose cached Spotify data is past its time."""
         now = self.clock()
         expired = []
+        # (a download's details aren't Spotify's: they stay as long as the card)
         rows = self.db.execute("SELECT details.card_id, details.edited, details.fetched, "
-                               "cards.status FROM details JOIN cards ON cards.id = details.card_id")
+                               "cards.status FROM details JOIN cards ON cards.id = details.card_id "
+                               "WHERE cards.kind != 'local'")
         for row in rows:
             keep_until = row["fetched"] + DETAILS_TTL.get(row["status"], DAY)
             if row["edited"]:

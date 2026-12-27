@@ -424,7 +424,8 @@
         </div>
         <p class="hint">
           In Spotify, use Share → Copy link on an album, song, podcast episode
-          or playlist, then paste it here.
+          or playlist, then paste it here. Or paste a BBC Sounds programme's
+          link to download it onto the jukebox.
         </p>
         <div id="results" class="list"></div>
         <button id="more" class="small" hidden>Show more</button>
@@ -585,6 +586,7 @@
         album: 'Album',
         episode: 'Episode',
         playlist: 'Playlist',
+        local: 'Download',
       };
       let cards = [];
       const selected = new Set();
@@ -633,7 +635,10 @@
 
       // --- add ---
       const looksLikeLink = (s) =>
-        /spotify\.(com|link|app\.link)|^spotify:/i.test(s);
+        /spotify\.(com|link|app\.link)|^spotify:|bbc\.co\.uk\/(sounds|programmes)\//i.test(
+          s
+        );
+      const isBbcLink = (s) => /bbc\.co\.uk\/(sounds|programmes)\//i.test(s);
 
       // What's being searched for, so Show more and the filters can carry on from it
       const search = { q: '', kind: 'all', next: null, run: 0 };
@@ -697,10 +702,15 @@
       }
 
       async function addCard(link) {
+        const bbc = isBbcLink(link);
+        if (bbc)
+          toast('Downloading from BBC Sounds… this can take a minute', 600000);
         try {
           const { card, duplicate } = await api('POST', '/api/cards', { link });
           toast(
-            `Added: ${card.subtitle || card.title}${duplicate ? ' (you already had a card for this)' : ''}`
+            bbc
+              ? `Downloaded: ${card.title}${duplicate ? ' (downloaded again for its card)' : ''}`
+              : `Added: ${card.subtitle || card.title}${duplicate ? ' (you already had a card for this)' : ''}`
           );
           if (looksLikeLink($('#q').value)) $('#q').value = '';
           return true;
@@ -807,14 +817,14 @@
         form.style.flexBasis = '100%';
         form.innerHTML = `<label>Top line (artist or show)<input name="title" value="${esc(c.title)}"></label>
     <label>Second line (album or episode)<input name="subtitle" value="${esc(c.subtitle)}"></label>
-    <label>${c.kind === 'episode' ? 'Description' : 'Track list, one per line'}<textarea name="tracks">${esc(c.tracks.join('\n'))}</textarea></label>
-    <p class="hint">Your changes are kept for 30 days after your last edit, then the card goes back to what Spotify says.</p>
+    <label>${c.kind === 'episode' || c.kind === 'local' ? 'Description' : 'Track list, one per line'}<textarea name="tracks">${esc(c.tracks.join('\n'))}</textarea></label>
+    ${c.kind === 'local' ? '' : '<p class="hint">Your changes are kept for 30 days after your last edit, then the card goes back to what Spotify says.</p>'}
     <div class="row"><button class="primary">Save</button><button type="button" class="small">Cancel</button></div>`;
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           const f = new FormData(form);
           const tracks =
-            c.kind === 'episode'
+            c.kind === 'episode' || c.kind === 'local'
               ? [f.get('tracks')]
               : f
                   .get('tracks')
