@@ -119,11 +119,28 @@ def page_show(page_title):
     return (page_title or "").split(" - ")[0].strip()[:200]
 
 
-def album_details(infos, pid, page_title=""):
+SEPARATORS = (", ", " - ", ": ")
+
+
+def split_titles(titles):
+    """(show, [episode names]) from an album's episode titles, which the BBC gives as
+    "Show, Episode" (or "Show - Episode"): the show is the start they all share."""
+    titles = [" ".join((t or "").split()) for t in titles]
+    shared = os.path.commonprefix(titles) if len(titles) > 1 else ""
+    cut = max((shared.rfind(sep), sep) for sep in SEPARATORS) if shared else (-1, "")
+    if cut[0] <= 0 and len(titles) == 1:  # one episode: split it at the first separator
+        cut = min(((titles[0].find(sep), sep) for sep in SEPARATORS if sep in titles[0]),
+                  default=(-1, ""))
+    if cut[0] <= 0:
+        return "", titles
+    at, sep = cut
+    return titles[0][:at].strip(), [t[at + len(sep):].strip() for t in titles]
+
+
+def album_details(infos, pid, show, episodes):
     """An album card's details: the show on the top line, how many episodes on the second, and
     the episodes as its track list."""
-    show = next((s for s, _ in map(show_and_episode, infos) if s), "") or page_show(page_title)
-    episodes = [show_and_episode(info)[1] or "Episode %d" % n for n, info in enumerate(infos, 1)]
+    episodes = [e or "Episode %d" % n for n, e in enumerate(episodes, 1)]
     return {
         "kind": "local",
         "uri": "local:%s/" % pid,
@@ -208,6 +225,10 @@ class Downloader:
             cmd += ["--ffmpeg-location", self.ffmpeg_dir]
         return cmd + [link]
 
+    def info_command(self, link):
+        return [self.ytdlp, "--no-playlist", "--skip-download", "--quiet", "--no-warnings",
+                "--print", "%()j", link]
+
     def list_command(self, link):
         return [self.ytdlp, "--flat-playlist", "--dump-single-json", "--quiet", "--no-warnings",
                 link]
@@ -280,7 +301,17 @@ class Downloader:
                             json.dumps(listing.get("entries"))[:500])
                 raise DownloadError("There are no episodes to download on that page")
             ids = ids[:MAX_EPISODES]
-            album = page_show(listing.get("title")) or pid
+            # the titles first, as the show's name is the album's tag (the page's own title is
+            # the channel's, like "CBeebies Radio", the same for many shows)
+            titles = []
+            for track, eid in enumerate(ids, 1):
+                LOG.info("Looking up episode %d of %d (%s)", track, len(ids), eid)
+                info = await self._fetch(self.info_command(
+                    "https://www.bbc.co.uk/programmes/" + eid))
+                titles.append(info.get("episode") or info.get("title") or "")
+            album, episodes = split_titles(titles)
+            # (with nothing shared, the page's name plus the id, so Sonos keeps albums apart)
+            album = album or "%s %s" % (page_show(listing.get("title")) or "BBC Sounds", pid)
             LOG.info("Downloading %d episodes of %s", len(ids), pid)
             # into a hidden folder first (Samba doesn't show it), so a card for an earlier
             # download keeps working until this one is complete
@@ -301,20 +332,19 @@ class Downloader:
                                             "oddly named (%s)" % (name or "no name"))
                     infos.append(info)
                     LOG.info("Downloaded episode %d of %d: %s", track, len(ids),
-                             show_and_episode(info)[1] or eid)
+                             episodes[track - 1] or eid)
                 # name the files and folder for the episodes and the show
                 width = max(2, len(str(len(infos))))
                 for track, info in enumerate(infos, 1):
                     old = os.path.join(work, os.path.basename(info["filepath"]))
-                    title = safe_name(show_and_episode(info)[1]) or "Episode %d" % track
+                    title = safe_name(episodes[track - 1]) or "Episode %d" % track
                     new = "%0*d %s%s" % (width, track, title, os.path.splitext(old)[1])
                     os.rename(old, os.path.join(work, new))
                 for folder in album_folders(self.media_dir, pid):
                     shutil.rmtree(folder, ignore_errors=True)
-                show = safe_name(album) if album != pid else ""
-                os.rename(work, os.path.join(self.media_dir,
-                                             "%s (%s)" % (show or "BBC Sounds", pid)))
+                os.rename(work, os.path.join(
+                    self.media_dir, "%s (%s)" % (safe_name(album) or "BBC Sounds", pid)))
             except BaseException:
                 shutil.rmtree(work, ignore_errors=True)
                 raise
-        return album_details(infos, pid, listing.get("title"))
+        return album_details(infos, pid, album, episodes)

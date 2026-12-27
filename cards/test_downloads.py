@@ -51,7 +51,10 @@ class FakeSeries(FakeYtdlp):
             return 0, json.dumps({"title": "Story Time - Available now",
                                   "entries": [{"id": i} for i in self.ids]}) + "\n", ""
         eid = cmd[-1].rsplit("/", 1)[1]
-        self.info = {**INFO, "episode": "Episode " + eid}
+        self.info = {"title": "Story Time, Episode " + eid, "thumbnail": None}
+        if "--skip-download" in cmd:
+            self.commands.append(cmd)
+            return 0, json.dumps(self.info) + "\n", ""
         return await super().__call__(cmd)
 
 
@@ -110,8 +113,9 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(os.listdir(album)), [
             "01 Episode p0aaaaaa.m4a", "02 Episode p0bbbbbb.m4a", "03 Episode p0cccccc.m4a"])
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "media", ".p0pnv4mx")))
-        third = fake.commands[3]
+        third = fake.commands[-1]
         self.assertIn("3:%(meta_track)s", third)
+        self.assertEqual(sum("--skip-download" in c for c in fake.commands), 3)
         at = third.index("--replace-in-metadata")
         self.assertEqual(third[at + 1:at + 4], ["meta_album", "^.*$", "Story Time"])
         loader.remove(details["uri"])
@@ -175,6 +179,17 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(order, ["https://www.bbc.co.uk/programmes/m0012abc",
                                  "https://www.bbc.co.uk/programmes/m0012abd"])
         self.assertEqual((loader.busy, loader.waiting), (False, 0))
+
+    def test_splits_the_show_from_the_episodes(self):
+        self.assertEqual(downloads.split_titles([
+            "CBeebies Panto: Treasure Island, Treasure Island Pantomime",
+            "CBeebies Panto: Treasure Island, Adventure Awaits Song"]),
+            ("CBeebies Panto: Treasure Island",
+             ["Treasure Island Pantomime", "Adventure Awaits Song"]))
+        self.assertEqual(downloads.split_titles(["Show - One", "Show - Two"]),
+                         ("Show", ["One", "Two"]))
+        self.assertEqual(downloads.split_titles(["Bedtime, The Owl"]), ("Bedtime", ["The Owl"]))
+        self.assertEqual(downloads.split_titles(["Alpha", "Beta"]), ("", ["Alpha", "Beta"]))
 
     def test_safe_names(self):
         self.assertEqual(downloads.safe_name("CBeebies Panto: Treasure Island!"),
