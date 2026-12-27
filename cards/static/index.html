@@ -707,13 +707,27 @@
         const album = /bbc\.co\.uk\/programmes\/[a-z0-9]+\/episodes/i.test(
           link
         );
-        if (bbc)
+        if (bbc) {
+          let ahead = 0;
+          try {
+            const queue = await api('GET', '/api/downloads');
+            ahead = queue.busy ? queue.waiting + 1 : 0;
+          } catch (err) {
+            // carry on: the download says if something's wrong
+          }
           toast(
-            album
-              ? "Downloading every episode… this can take a while. The card appears when it's done, even if you close this page"
-              : 'Downloading from BBC Sounds… this can take a minute',
+            (ahead
+              ? `Queued behind ${ahead} other download${ahead > 1 ? 's' : ''}. `
+              : '') +
+              (album
+                ? 'Downloading every episode… this can take a while.'
+                : 'Downloading from BBC Sounds… this can take a minute.') +
+              " The card appears when it's done, even if you close this page",
             3600000
           );
+          // ready for the next link straight away
+          if (looksLikeLink($('#q').value)) $('#q').value = '';
+        }
         try {
           const { card, duplicate } = await api('POST', '/api/cards', { link });
           toast(

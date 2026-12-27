@@ -342,7 +342,8 @@ card for the copy: the show on the top line, the episode on the second and its d
 below, with the programme's artwork. The card holds `local:<file>`, e.g. `local:m0012abc.m4a`,
 and plays the copy whenever it's read, long after the programme has gone from BBC Sounds.
 
-- It takes a minute or two. One download runs at a time.
+- It takes a minute or two. Paste more links while it runs: they queue up and download one at
+  a time, in the order you pasted them.
 - A programme's episodes page (`https://www.bbc.co.uk/programmes/<id>/episodes/player`) makes an
   album: every episode on it (the first 40, at most), in the order the page lists them (the BBC
   gives no episode numbers to sort by), in a folder of its own,

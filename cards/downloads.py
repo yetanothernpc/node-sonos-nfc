@@ -15,6 +15,7 @@ Its card queues them all, so next and previous skip between episodes.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -116,6 +117,7 @@ class Downloader:
         self.ffmpeg_dir = ffmpeg_dir
         self._run = run or self._run_process
         self._lock = asyncio.Lock()
+        self.waiting = 0  # downloads queued behind the one running
         os.makedirs(media_dir, exist_ok=True)
 
     @property
@@ -139,6 +141,27 @@ class Downloader:
                 os.remove(path)
             except OSError:
                 pass
+
+    @property
+    def busy(self):
+        return self._lock.locked()
+
+    @contextlib.asynccontextmanager
+    async def _turn(self, pid):
+        """One download at a time: later ones wait their turn, in the order they came."""
+        if self._lock.locked():
+            self.waiting += 1
+            LOG.info("Queued %s behind %d other download(s)", pid, self.waiting)
+            try:
+                await self._lock.acquire()
+            finally:
+                self.waiting -= 1
+        else:
+            await self._lock.acquire()
+        try:
+            yield
+        finally:
+            self._lock.release()
 
     def command(self, link, pid, out=None, track=None):
         cmd = [self.ytdlp, "--no-playlist", "--quiet", "--no-warnings", "--no-progress",
@@ -179,9 +202,7 @@ class Downloader:
         if not self.available:
             raise DownloadError("Downloading isn't set up: run sudo deploy/install.sh")
         link, pid = found
-        if self._lock.locked():
-            raise DownloadError("Another programme is downloading: try again when it's done")
-        async with self._lock:
+        async with self._turn(pid):
             info = await self._fetch(self.command(link, pid))
         file_name = os.path.basename(info.get("filepath") or "")
         if not self.path(file_name) or not os.path.exists(self.path(file_name)):
@@ -213,9 +234,7 @@ class Downloader:
         if not self.available:
             raise DownloadError("Downloading isn't set up: run sudo deploy/install.sh")
         link, pid = found
-        if self._lock.locked():
-            raise DownloadError("Another programme is downloading: try again when it's done")
-        async with self._lock:
+        async with self._turn(pid):
             listing = await self._fetch(self.list_command(link))
             ids = []
             for entry in listing.get("entries") or []:

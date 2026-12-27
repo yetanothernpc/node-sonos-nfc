@@ -1,6 +1,7 @@
 """Tests for BBC Sounds downloads: the downloader, with a fake yt-dlp, and the card maker's use of
 it. Nothing is fetched from the BBC."""
 
+import asyncio
 import json
 import os
 import stat
@@ -146,6 +147,31 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         media = os.path.join(self.tmp.name, "media")
         self.assertEqual(os.listdir(os.path.join(media, "p0pnv4mx")), ["001-p0aaaaaa.m4a"])
         self.assertFalse(os.path.exists(os.path.join(media, ".p0pnv4mx")))
+
+    async def test_a_second_download_waits_its_turn(self):
+        gate = asyncio.Event()
+        order = []
+        fake = FakeYtdlp()
+
+        async def slow(cmd):
+            order.append(cmd[-1])
+            if len(order) == 1:
+                await gate.wait()
+            return await fake(cmd)
+        loader = downloader(self.tmp.name, slow)
+        first = asyncio.create_task(loader.download(LINK))
+        await asyncio.sleep(0.01)
+        second = asyncio.create_task(
+            loader.download("https://www.bbc.co.uk/sounds/play/m0012abd"))
+        await asyncio.sleep(0.01)
+        self.assertTrue(loader.busy)
+        self.assertEqual(loader.waiting, 1)
+        self.assertEqual(len(order), 1)  # the second hasn't started
+        gate.set()
+        await asyncio.gather(first, second)
+        self.assertEqual(order, ["https://www.bbc.co.uk/programmes/m0012abc",
+                                 "https://www.bbc.co.uk/programmes/m0012abd"])
+        self.assertEqual((loader.busy, loader.waiting), (False, 0))
 
     async def test_title_without_the_show_name(self):
         details = downloads.card_details({"title": "Desert Island Discs - Jane", "series":

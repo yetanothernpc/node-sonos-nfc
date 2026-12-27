@@ -424,6 +424,12 @@ def make_app(maker, box=None):
         except (spotify.SpotifyError, downloads.DownloadError) as err:
             raise web.HTTPFound("/#error-" + urllib.parse.quote(str(err))) from err
 
+    @routes.get("/api/downloads")
+    async def download_queue(_request):
+        """Whether a BBC Sounds download is running, and how many are waiting behind it."""
+        loader = maker.downloads
+        return web.json_response({"busy": loader.busy, "waiting": loader.waiting})
+
     @routes.patch("/api/cards/{id}")
     async def edit_card(request):
         body = await request.json()
