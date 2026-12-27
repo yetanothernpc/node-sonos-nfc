@@ -38,8 +38,7 @@ class FakeYtdlp:
 
 
 class FakeSeries(FakeYtdlp):
-    """yt-dlp for an episodes page: lists the episodes (newest first, as the page does), then
-    downloads each one."""
+    """yt-dlp for an episodes page: lists the episodes, then downloads each one."""
 
     def __init__(self, ids, **kw):
         super().__init__(**kw)
@@ -96,8 +95,8 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(downloads.find_link(page))  # not one programme
         self.assertIsNone(downloads.find_series(LINK))
 
-    async def test_downloads_an_album_oldest_first(self):
-        fake = FakeSeries(["p0cccccc", "p0bbbbbb", "p0aaaaaa", "p0bbbbbb"])
+    async def test_downloads_an_album_in_the_pages_order(self):
+        fake = FakeSeries(["p0aaaaaa", "p0bbbbbb", "p0cccccc", "p0bbbbbb"])
         loader = downloader(self.tmp.name, fake)
         details = await loader.download_series(
             "https://www.bbc.co.uk/programmes/p0pnv4mx/episodes/player")

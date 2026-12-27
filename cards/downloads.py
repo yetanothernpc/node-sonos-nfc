@@ -10,7 +10,7 @@ library, so Sonos reads the title and artwork saved in each file. The card reade
 into x-file-cifs://<this Pi>/Jukebox/<file> and tells Sonos to play it.
 
 A programme's episodes page (bbc.co.uk/programmes/<id>/episodes) makes an album: every episode,
-oldest first, in a folder of its own, e.g. local:p0pnv4mx/ holding 001-<episode>.m4a and so on.
+in the order the page lists them, in a folder of its own, e.g. local:p0pnv4mx/ holding 001-<episode>.m4a and so on.
 Its card queues them all, so next and previous skip between episodes.
 """
 
@@ -204,8 +204,9 @@ class Downloader:
             raise DownloadError("Downloaded, but couldn't read what it was") from error
 
     async def download_series(self, text):
-        """Download every episode on a programme's episodes page (the oldest MAX_EPISODES),
-        oldest first, as an album. Returns its card details."""
+        """Download every episode on a programme's episodes page (the first MAX_EPISODES), in the
+        page's order, as an album. Returns its card details. (yt-dlp gets no episode numbers or
+        dates from the BBC to sort them by.)"""
         found = find_series(text)
         if not found:
             raise DownloadError("That doesn't look like a BBC programme's episodes page")
@@ -223,7 +224,7 @@ class Downloader:
                     ids.append(eid)
             if not ids:
                 raise DownloadError("There are no episodes to download on that page")
-            ids = list(reversed(ids))[:MAX_EPISODES]  # the page lists the newest first
+            ids = ids[:MAX_EPISODES]
             LOG.info("Downloading %d episodes of %s", len(ids), pid)
             # into a hidden folder first (Samba doesn't show it), so a card for an earlier
             # download keeps working until this one is complete
