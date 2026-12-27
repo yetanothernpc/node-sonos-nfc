@@ -114,6 +114,22 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         loader.remove(details["uri"])
         self.assertFalse(os.path.exists(album))
 
+    async def test_episodes_listed_only_by_address(self):
+        async def listing(cmd):
+            return 0, json.dumps({"entries": [
+                {"_type": "url", "url": "http://www.bbc.co.uk/programmes/p0aaaaaa",
+                 "ie_key": "BBCCoUk"}, {"url": "https://example.com/x"}]}), ""
+        loader = downloader(self.tmp.name, FakeSeries([]))
+        fake = loader._run  # pylint: disable=protected-access
+
+        async def run(cmd):
+            return await (listing(cmd) if "--flat-playlist" in cmd else fake(cmd))
+        loader._run = run  # pylint: disable=protected-access
+        details = await loader.download_series(
+            "https://www.bbc.co.uk/programmes/p0pnv4mx/episodes/player")
+        self.assertEqual(details["subtitle"], "1 episode")
+        self.assertEqual(fake.commands[-1][-1], "https://www.bbc.co.uk/programmes/p0aaaaaa")
+
     async def test_a_failed_episode_keeps_the_old_album(self):
         loader = downloader(self.tmp.name, FakeSeries(["p0aaaaaa"]))
         page = "https://www.bbc.co.uk/programmes/p0pnv4mx/episodes"

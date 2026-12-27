@@ -219,10 +219,16 @@ class Downloader:
             listing = await self._fetch(self.list_command(link))
             ids = []
             for entry in listing.get("entries") or []:
-                eid = str((entry or {}).get("id") or "").lower()
+                entry = entry or {}
+                eid = str(entry.get("id") or "").lower()
+                if not PID.match(eid):  # in a list, yt-dlp may only have the episode's address
+                    found = LINK.search(str(entry.get("url") or ""))
+                    eid = found.group(1).lower() if found else ""
                 if PID.match(eid) and eid not in ids:
                     ids.append(eid)
             if not ids:
+                LOG.warning("No episodes in yt-dlp's list of %s: %s", link,
+                            json.dumps(listing.get("entries"))[:500])
                 raise DownloadError("There are no episodes to download on that page")
             ids = ids[:MAX_EPISODES]
             LOG.info("Downloading %d episodes of %s", len(ids), pid)
