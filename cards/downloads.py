@@ -92,12 +92,15 @@ def show_and_episode(info):
     return show, episode.strip()
 
 
+def page_show(page_title):
+    """The show's name from an episodes page's title, like "Show - Available now - BBC Sounds"."""
+    return (page_title or "").split(" - ")[0].strip()[:200]
+
+
 def album_details(infos, pid, page_title=""):
     """An album card's details: the show on the top line, how many episodes on the second, and
     the episodes as its track list."""
-    show = next((s for s, _ in map(show_and_episode, infos) if s), "")
-    if not show:  # the page's title is like "Show - Available now - BBC Radio 4"
-        show = (page_title or "").split(" - ")[0].strip()
+    show = next((s for s, _ in map(show_and_episode, infos) if s), "") or page_show(page_title)
     episodes = [show_and_episode(info)[1] or "Episode %d" % n for n, info in enumerate(infos, 1)]
     return {
         "kind": "local",
@@ -163,7 +166,7 @@ class Downloader:
         finally:
             self._lock.release()
 
-    def command(self, link, pid, out=None, track=None):
+    def command(self, link, pid, out=None, track=None, album=None):
         cmd = [self.ytdlp, "--no-playlist", "--quiet", "--no-warnings", "--no-progress",
                "--no-simulate", "--no-part", "--no-mtime", "--restrict-filenames",
                "-f", "ba[ext=m4a]/ba",
@@ -171,8 +174,12 @@ class Downloader:
                # title, show and artwork in the file, which Sonos's music library reads
                "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg",
                "--print", "after_move:%()j"]
-        if track:  # an album's episode: the show as the album, in order
-            cmd += ["--parse-metadata", "%(series,uploader)s:%(meta_album)s",
+        if track:  # an album's episode: its album and place in it, for Sonos's music library
+            # (the BBC gives yt-dlp no show name, so the album's name is set as it is, from the
+            # episodes page: set from the id, then replaced, as a name can hold a colon)
+            cmd += ["--parse-metadata", "%(id)s:%(meta_album)s",
+                    "--replace-in-metadata", "meta_album", "^.*$",
+                    (album or pid).replace("\\", "\\\\"),
                     "--parse-metadata", "%d:%%(meta_track)s" % track]
         if self.ffmpeg_dir:
             cmd += ["--ffmpeg-location", self.ffmpeg_dir]
@@ -250,6 +257,7 @@ class Downloader:
                             json.dumps(listing.get("entries"))[:500])
                 raise DownloadError("There are no episodes to download on that page")
             ids = ids[:MAX_EPISODES]
+            album = page_show(listing.get("title")) or pid
             LOG.info("Downloading %d episodes of %s", len(ids), pid)
             # into a hidden folder first (Samba doesn't show it), so a card for an earlier
             # download keeps working until this one is complete
@@ -262,7 +270,7 @@ class Downloader:
                     LOG.info("Downloading episode %d of %d (%s)", track, len(ids), eid)
                     out = os.path.join(work, "%03d-%s.%%(ext)s" % (track, eid))
                     info = await self._fetch(self.command(
-                        "https://www.bbc.co.uk/programmes/" + eid, eid, out, track))
+                        "https://www.bbc.co.uk/programmes/" + eid, eid, out, track, album))
                     name = os.path.basename(info.get("filepath") or "")
                     if not EPISODE_FILE.match(name) or not os.path.exists(
                             os.path.join(work, name)):

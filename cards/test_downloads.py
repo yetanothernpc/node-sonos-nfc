@@ -112,6 +112,8 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "media", ".p0pnv4mx")))
         third = fake.commands[3]
         self.assertIn("3:%(meta_track)s", third)
+        at = third.index("--replace-in-metadata")
+        self.assertEqual(third[at + 1:at + 4], ["meta_album", "^.*$", "Story Time"])
         loader.remove(details["uri"])
         self.assertFalse(os.path.exists(album))
 
