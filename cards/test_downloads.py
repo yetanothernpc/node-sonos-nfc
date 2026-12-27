@@ -51,9 +51,11 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def test_finds_bbc_sounds_links(self):
-        self.assertEqual(downloads.find_link("Listen: " + LINK + "?partner=x"), (LINK, "m0012abc"))
+        programme = "https://www.bbc.co.uk/programmes/m0012abc"
+        self.assertEqual(downloads.find_link("Listen: " + LINK + "?partner=x"),
+                         (programme, "m0012abc"))
         self.assertEqual(downloads.find_link("https://www.bbc.co.uk/programmes/M0012ABC"),
-                         (LINK, "m0012abc"))
+                         (programme, "m0012abc"))
         self.assertIsNone(downloads.find_link("https://open.spotify.com/album/abc"))
         self.assertIsNone(downloads.find_link("https://www.bbc.co.uk/sounds/play/../x"))
 
@@ -66,7 +68,7 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(details["tracks"], ["An owl learns to love the dark. (25 minutes)"])
         self.assertIn("--embed-thumbnail", fake.commands[0])
         cmd = fake.commands[0]
-        self.assertEqual(cmd[-1], LINK)
+        self.assertEqual(cmd[-1], "https://www.bbc.co.uk/programmes/m0012abc")
         self.assertIn("ba[ext=m4a]/ba", cmd)
         self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "media", "m0012abc.m4a")))
 

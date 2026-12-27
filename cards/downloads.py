@@ -32,7 +32,9 @@ def find_link(text):
     if not found:
         return None
     pid = found.group(1).lower()
-    return "https://www.bbc.co.uk/sounds/play/" + pid, pid
+    # yt-dlp reads a /programmes/ link with the BBC's programme and media services, which keep
+    # working when the BBC Sounds web page changes (a /sounds/play/ link is read from the page)
+    return "https://www.bbc.co.uk/programmes/" + pid, pid
 
 
 def card_details(info, file_name):
