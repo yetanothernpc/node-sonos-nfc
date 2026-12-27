@@ -240,6 +240,7 @@ class Downloader:
             try:
                 infos = []
                 for track, eid in enumerate(ids, 1):
+                    LOG.info("Downloading episode %d of %d (%s)", track, len(ids), eid)
                     out = os.path.join(work, "%03d-%s.%%(ext)s" % (track, eid))
                     info = await self._fetch(self.command(
                         "https://www.bbc.co.uk/programmes/" + eid, eid, out, track))
@@ -249,6 +250,8 @@ class Downloader:
                         raise DownloadError("Downloaded, but an episode's file is missing or "
                                             "oddly named (%s)" % (name or "no name"))
                     infos.append(info)
+                    LOG.info("Downloaded episode %d of %d: %s", track, len(ids),
+                             show_and_episode(info)[1] or eid)
                 final = os.path.join(self.media_dir, pid)
                 shutil.rmtree(final, ignore_errors=True)
                 os.rename(work, final)
