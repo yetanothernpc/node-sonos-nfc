@@ -344,10 +344,18 @@ and plays the copy whenever it's read, long after the programme has gone from BB
 
 - It takes a minute or two. One download runs at a time.
 - The files are kept in `/var/lib/jukebox/media` until you delete the card.
-- The Sonos speakers fetch the file from the card maker (`http://<the Pi's address>:8090/media/…`),
-  so the card maker has to be running. The card reader works out the Pi's address each time,
-  because Sonos can't look up `.local` names; set `"local_media_url"` in `usersettings.json` if
-  it picks the wrong one.
+- The Sonos speakers play the files from a read-only shared folder on the Pi, `Jukebox`, which
+  Sonos treats as part of your music library, so it shows each programme's title and artwork.
+  Add it once in the Sonos app: Settings → System → Music Library → Add Shared Folder (on a
+  computer: Manage → Music Library Settings), folder `\\<the Pi's address>\Jukebox`, user
+  `sonos`, and the password from `sudo cat /etc/samba/jukebox-sonos-password`. The installer
+  prints these. Only the `sonos` account can open it, and only from your home network.
+- The card reader uses the Pi's current address, and Sonos the one the folder was added with,
+  so give the Pi a fixed address in your router (a DHCP reservation). If it does change, add the
+  folder again with the new one. `"local_library"` in `usersettings.json` overrides the address
+  cards use, e.g. `"x-file-cifs://192.168.1.20/Jukebox"`.
+- After each download the card maker asks Sonos to update its music library, which can take a
+  minute: a card played straight away may show the file name at first.
 - BBC Sounds is UK-only, and changes now and then: the nightly update keeps yt-dlp up to date.
 - The BBC's terms only allow downloads in their own app, so this is for your own listening at
   home; don't share the files.

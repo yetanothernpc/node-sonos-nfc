@@ -44,6 +44,12 @@ main() {
   if [[ "$ENABLE_CARDS" == 1 ]]; then
     log "      Cards:   http://$(hostname).local:8090 on your phone or computer"
   fi
+  if [[ "${SHARE_READY:-0}" == 1 ]]; then
+    log "      Sonos:   for BBC Sounds cards, add the downloads to Sonos once: in the Sonos app,"
+    log "               Settings > System > Music Library > Add Shared Folder (on a computer:"
+    log "               Manage > Music Library Settings), folder \\\\$(hostname -I | cut -d' ' -f1)\\Jukebox,"
+    log "               user sonos, password: sudo cat $SHARE_PASSWORD"
+  fi
   if [[ "$DISPLAY_MODE" == kiosk ]] && systemctl is-active --quiet display-manager; then
     log "Reboot to start the display in kiosk mode: sudo reboot"
   elif [[ "$NEEDS_REBOOT" == 1 ]]; then
@@ -61,6 +67,39 @@ install_downloads() {
   fi
   as_user "$APP_DIR/.venv-downloads/bin/pip" install --quiet --disable-pip-version-check \
     --upgrade yt-dlp mutagen || warn "Couldn't install yt-dlp: BBC Sounds downloads won't work"
+  share_downloads
+}
+
+# The downloads, shared read-only with Samba as "Jukebox", for the Sonos speakers to play from
+# as a music library (so they show each programme's title and artwork). Only the "sonos" account
+# can use it, with a password made here and kept in $SHARE_PASSWORD.
+SHARE_PASSWORD=/etc/samba/jukebox-sonos-password
+share_downloads() {
+  log "== Sharing the downloads with Sonos (Samba)"
+  install -d -o "$JUKEBOX_USER" -g "$JUKEBOX_USER" -m 0700 /var/lib/jukebox/media
+  id sonos >/dev/null 2>&1 ||
+    useradd --system --no-create-home --shell /usr/sbin/nologin sonos
+  if [[ ! -s "$SHARE_PASSWORD" ]]; then
+    (umask 077 && tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20 >"$SHARE_PASSWORD")
+  fi
+  local password
+  password="$(cat "$SHARE_PASSWORD")"
+  printf '%s\n%s\n' "$password" "$password" | smbpasswd -s -a sonos >/dev/null
+
+  [[ -f /etc/samba/smb.conf.before-jukebox ]] ||
+    cp /etc/samba/smb.conf /etc/samba/smb.conf.before-jukebox 2>/dev/null || true
+  local conf=/etc/samba/smb.conf.new
+  sed "s|@USER@|$JUKEBOX_USER|g" "$APP_DIR/deploy/system/smb.conf" >"$conf"
+  if testparm -s "$conf" >/dev/null 2>&1; then
+    mv "$conf" /etc/samba/smb.conf
+    systemctl disable --now nmbd 2>/dev/null || true # only needed for old-style name lookups
+    systemctl enable --quiet smbd
+    systemctl restart smbd
+    SHARE_READY=1
+  else
+    rm -f "$conf"
+    warn "The Samba settings didn't check out; the downloads aren't shared with Sonos"
+  fi
 }
 
 install_packages() {
@@ -81,8 +120,9 @@ install_packages() {
   if [[ "$ENABLE_CARDS" == 1 ]]; then
     # Card maker: web server, PDF sheets, and Andika, a font made for children learning to read
     packages+=(python3-aiohttp python3-pil python3-reportlab fonts-sil-andika fonts-dejavu-core)
-    # BBC Sounds downloads: ffmpeg tidies up what yt-dlp downloads
-    packages+=(ffmpeg)
+    # BBC Sounds downloads: ffmpeg tidies up what yt-dlp downloads, and Samba shares them with
+    # the Sonos speakers as a music library
+    packages+=(ffmpeg samba)
   fi
   [[ "$OS_SECURITY_UPDATES" == 1 ]] && packages+=(unattended-upgrades)
 

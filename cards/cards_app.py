@@ -34,14 +34,14 @@ YTDLP = os.path.join(os.path.dirname(HERE), ".venv-downloads", "bin", "yt-dlp")
 
 def load_settings(path):
     defaults = {"port": 8090, "market": "GB", "display_api": "http://127.0.0.1:8080",
-                "card_writer_port": 8091,
+                "card_writer_port": 8091, "sonos_http_api": "http://127.0.0.1:5005",
                 "ytdlp": YTDLP}
     try:
         with open(path, encoding="utf-8") as f:
             everything = json.load(f)
         section = everything.get("cards") or {}
         # shared with the card reader program and the display
-        shared = {k: everything[k] for k in ("display_api", "card_writer_port")
+        shared = {k: everything[k] for k in ("display_api", "card_writer_port", "sonos_http_api")
                   if k in everything}
     except (OSError, ValueError, AttributeError):
         section, shared = {}, {}
@@ -258,7 +258,21 @@ class CardMaker:
         self.store.save_details(card_id, details)
         await self.fetch_art(card_id, details.get("art_url"))
         LOG.info("Downloaded %s for card %d", details["uri"], card_id)
+        await self.reindex()
         return self.store.get(card_id), bool(existing)
+
+    async def reindex(self):
+        """Ask Sonos to look through its music library again, so it knows the new download's
+        title and artwork when its card plays."""
+        if self.http is None:
+            return
+        url = (self.settings.get("sonos_http_api") or "http://127.0.0.1:5005").rstrip("/")
+        try:
+            async with self.http.get(url + "/reindex") as response:
+                if response.status != 200:
+                    raise OSError("HTTP %d" % response.status)
+        except Exception as err:  # pylint: disable=broad-except
+            LOG.warning("Couldn't ask Sonos to update its music library: %s", err)
 
     def delete(self, card_id):
         card = self.store.get(card_id)
@@ -439,16 +453,6 @@ def make_app(maker, box=None):
         number = card_id(request)
         maker.delete(number)
         return web.json_response({"deleted": number})
-
-    @routes.get("/media/{name}")
-    async def media(request):
-        """A downloaded programme, for the Sonos speakers to play (a local: card)."""
-        name = request.match_info["name"]
-        path = maker.downloads.path(name)
-        if not path or not os.path.exists(path):
-            raise web.HTTPNotFound()
-        return web.FileResponse(path, headers={
-            "Content-Type": downloads.TYPES[os.path.splitext(name)[1]]})
 
     @routes.get("/art/{id}.jpg")
     async def art(request):

@@ -4,8 +4,10 @@ The downloading is yt-dlp's (as in endkb's SoundsDownloadScript): it's run as it
 from its own virtual environment (deploy/install.sh), so its memory goes when it's done and it
 can be updated nightly without touching anything else. ffmpeg tidies up what it downloads.
 
-A card for a download holds "local:<file>", e.g. local:m0012abc.m4a. The card reader turns that
-into this Pi's address for /media/<file> (served by the card maker), and tells Sonos to play it.
+A card for a download holds "local:<file>", e.g. local:m0012abc.m4a. The files are shared
+read-only with Samba as "Jukebox" (deploy/install.sh), which is added to Sonos as a music
+library, so Sonos reads the title and artwork saved in each file. The card reader turns the card
+into x-file-cifs://<this Pi>/Jukebox/<file> and tells Sonos to play it.
 """
 
 import asyncio
@@ -17,7 +19,6 @@ import re
 LINK = re.compile(r"https?://(?:www\.)?bbc\.co\.uk/(?:sounds/play|programmes)/([a-z0-9]{8,15})\b",
                   re.IGNORECASE)
 FILE = re.compile(r"^[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")
-TYPES = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".mp3": "audio/mpeg", ".aac": "audio/aac"}
 TIMEOUT_S = 30 * 60
 LOG = logging.getLogger("jukebox-cards")
 
@@ -92,7 +93,7 @@ class Downloader:
         cmd = [self.ytdlp, "--no-playlist", "--quiet", "--no-warnings", "--no-progress",
                "--no-simulate", "--no-part", "--no-mtime", "--restrict-filenames",
                "-f", "ba[ext=m4a]/ba", "-o", os.path.join(self.media_dir, pid + ".%(ext)s"),
-               # title, show and artwork in the file too, for Sonos to show if it reads them
+               # title, show and artwork in the file, which Sonos's music library reads
                "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg",
                "--print", "after_move:%()j"]
         if self.ffmpeg_dir:

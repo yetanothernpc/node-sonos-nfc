@@ -109,11 +109,9 @@ class DownloadCardsTest(AppTestCase):
         card = await self.add(LINK)  # no Spotify credentials needed
         self.assertEqual((card["kind"], card["uri"]), ("local", "local:m0012abc.m4a"))
         self.assertEqual(card["subtitle"], "The Owl Who Was Afraid")
-        r = await self.client.get("/media/m0012abc.m4a")
-        self.assertEqual(r.status, 200)
-        self.assertEqual(r.headers["Content-Type"], "audio/mp4")
-        self.assertEqual(await r.read(), b"audio")
-        self.assertEqual((await self.client.get("/media/..%2Fcards%2Fcards.db")).status, 404)
+        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "media", "m0012abc.m4a")))
+        # the files are only shared with Sonos (Samba), not over the web
+        self.assertEqual((await self.client.get("/media/m0012abc.m4a")).status, 404)
 
     async def test_downloading_again_updates_the_same_card(self):
         first = await self.add(LINK)
@@ -131,6 +129,31 @@ class DownloadCardsTest(AppTestCase):
         self.assertEqual(listed["subtitle"], "The Owl Who Was Afraid")
         await self.client.delete("/api/cards/%d" % card["id"])
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "media", "m0012abc.m4a")))
+
+    async def test_asks_sonos_to_update_its_library(self):
+        asked = []
+
+        class Response:
+            status = 200
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+        class Http:
+            def get(self, url):
+                asked.append(url)
+                return Response()
+
+        self.maker.settings["sonos_http_api"] = "http://sonos:5005/"
+        real, self.maker.http = self.maker.http, Http()
+        try:
+            await self.maker.reindex()
+        finally:
+            self.maker.http = real
+        self.assertEqual(asked, ["http://sonos:5005/reindex"])
 
     async def test_a_failed_download_is_reported(self):
         self.fake.code, self.fake.err = 1, "ERROR: geo-restricted"
