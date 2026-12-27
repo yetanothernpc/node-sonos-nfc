@@ -80,7 +80,7 @@ share_downloads() {
   id sonos >/dev/null 2>&1 ||
     useradd --system --no-create-home --shell /usr/sbin/nologin sonos
   if [[ ! -s "$SHARE_PASSWORD" ]]; then
-    (umask 077 && tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20 >"$SHARE_PASSWORD")
+    (umask 077 && python3 -c 'import secrets; print(secrets.token_hex(12))' >"$SHARE_PASSWORD")
   fi
   local password
   password="$(cat "$SHARE_PASSWORD")"
