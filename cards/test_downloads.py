@@ -63,8 +63,8 @@ class FakeSeries(FakeYtdlp):
 class FakeSoundsHttp:
     """Stands in for the BBC Sounds list of a series' episodes."""
 
-    def __init__(self, items=None, status=200):
-        self.items, self.status, self.asked = items, status, []
+    def __init__(self, items=None, status=200, page=100):
+        self.items, self.status, self.asked, self.page = items, status, [], page
 
     def get(self, url, params=None):
         self.asked.append((url, params))
@@ -80,7 +80,10 @@ class FakeSoundsHttp:
                 return False
 
             async def json(self, content_type=None):  # pylint: disable=unused-argument
-                return {"total": len(outer.items or []), "data": outer.items or []}
+                items = outer.items or []
+                start = int((params or {}).get("offset", 0))
+                size = min(int((params or {}).get("limit", 100)), outer.page)
+                return {"total": len(items), "data": items[start:start + size]}
         return Response()
 
 
@@ -206,6 +209,30 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         album = [c for c in fake.commands if "--load-info-json" in c][0]
         at = album.index("--replace-in-metadata")
         self.assertEqual(album[at + 3], "CBeebies Bedtime Stories")
+
+    async def test_the_whole_show_by_hand_pages_through_and_skips_failures(self):
+        items = [sounds_item("p0a%05d" % n, "Story %d" % n) for n in range(1, 8)]
+        fake = FakeSeries([])
+
+        async def run(cmd):
+            if "--skip-download" not in cmd and "p0a00003" in cmd[cmd.index("-o") + 1]:
+                return 1, "", "ERROR: [bbc] gone"
+            if cmd[-1].endswith("p0a00005"):
+                return 1, "", "ERROR: [bbc] not available"
+            return await fake(cmd)
+        loader = downloader(self.tmp.name, run)
+        loader.http = FakeSoundsHttp(items, page=3)  # the BBC hands it over 3 at a time
+        details = await loader.download_series(
+            "https://www.bbc.co.uk/sounds/series/p06vvqwl", 1000, keep_going=True)
+        self.assertEqual([p["offset"] for _, p in loader.http.asked], ["0", "3", "6"])
+        self.assertEqual(details["tracks"], ["Story 1", "Story 2", "Story 4", "Story 6",
+                                             "Story 7"])
+        self.assertEqual(sorted(os.listdir(os.path.join(
+            self.tmp.name, "media", "CBeebies Bedtime Stories (p06vvqwl)"))),
+            ["01 Story 1.m4a", "02 Story 2.m4a", "03 Story 4.m4a", "04 Story 6.m4a",
+             "05 Story 7.m4a"])
+        with self.assertRaisesRegex(downloads.DownloadError, "not available"):  # card maker stops
+            await loader.download_series("https://www.bbc.co.uk/sounds/series/p06vvqwl")
 
     async def test_reads_the_page_when_bbc_sounds_has_no_list(self):
         for http in (FakeSoundsHttp([]), FakeSoundsHttp(status=500)):

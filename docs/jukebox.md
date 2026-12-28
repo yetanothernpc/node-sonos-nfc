@@ -371,6 +371,16 @@ and plays the copy whenever it's read, long after the programme has gone from BB
   cards use, e.g. `"x-file-cifs://192.168.1.20/Jukebox"`.
 - After each download the card maker asks Sonos to update its music library, which can take a
   minute: a card played straight away may show the file name at first.
+- For a show too long for one card, download every episode by hand into the music library,
+  with no card (leaving out any episode that won't download, rather than stopping):
+
+  ```bash
+  cd ~/node-sonos-nfc && nohup python3 cards/downloads.py https://www.bbc.co.uk/sounds/series/<id> > ~/download.log 2>&1 &
+  ```
+
+  `tail -f ~/download.log` follows it; `--max N` stops at N episodes. Pasting the same show
+  into the card maker afterwards would replace it with the first 40.
+
 - BBC Sounds is UK-only, and changes now and then: the nightly update keeps yt-dlp up to date.
 - The BBC's terms only allow downloads in their own app, so this is for your own listening at
   home; don't share the files.

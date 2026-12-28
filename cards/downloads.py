@@ -312,20 +312,27 @@ class Downloader:
         except (ValueError, IndexError) as error:
             raise DownloadError("Downloaded, but couldn't read what it was") from error
 
-    async def sounds_episodes(self, pid):
+    async def sounds_episodes(self, pid, limit=MAX_EPISODES):
         """[(episode id, show, episode)] for a series or show, from the list the BBC Sounds
         website uses (in the series' own order), or None if it can't be had."""
         if self.http is None:
             return None
         try:
-            async with self.http.get(SOUNDS_LIST, params={
-                    "container": pid, "sort": "sequential", "type": "episode",
-                    "limit": str(MAX_EPISODES)}) as response:
-                if response.status != 200:
-                    raise OSError("HTTP %d" % response.status)
-                data = await response.json(content_type=None)
+            items = []
+            while len(items) < limit:  # a page at a time
+                async with self.http.get(SOUNDS_LIST, params={
+                        "container": pid, "sort": "sequential", "type": "episode",
+                        "offset": str(len(items)),
+                        "limit": str(min(limit - len(items), 100))}) as response:
+                    if response.status != 200:
+                        raise OSError("HTTP %d" % response.status)
+                    data = await response.json(content_type=None)
+                page = data.get("data") or []
+                items += page
+                if not page or len(items) >= int(data.get("total") or 0):
+                    break
             episodes = []
-            for item in data.get("data") or []:
+            for item in items[:limit]:
                 # the episode's own id is in its urn ("urn:bbc:radio:episode:p0pnztq8"); its id
                 # is the audio version's, which yt-dlp can't download from
                 eid = str(item.get("urn") or "").rsplit(":", 1)[-1].lower()
@@ -357,9 +364,10 @@ class Downloader:
             raise DownloadError("There are no episodes to download on that page")
         return ids, listing.get("title") or ""
 
-    async def download_series(self, text):
-        """Download a series' or show's episodes (the first MAX_EPISODES) as an album, from BBC
-        Sounds' list of them, or else its episodes page. Returns its card details."""
+    async def download_series(self, text, max_episodes=MAX_EPISODES, keep_going=False):
+        """Download a series' or show's episodes (the first max_episodes) as an album, from BBC
+        Sounds' list of them, or else its episodes page. Returns its card details. With
+        keep_going, an episode that won't download is left out rather than stopping it all."""
         found = find_series(text)
         if not found:
             raise DownloadError("That doesn't look like a BBC programme's episodes page")
@@ -367,22 +375,33 @@ class Downloader:
             raise DownloadError("Downloading isn't set up: run sudo deploy/install.sh")
         link, pid = found
         async with self._turn(pid):
-            sounds = await self.sounds_episodes(pid)
+            sounds = await self.sounds_episodes(pid, max_episodes)
             page_title = ""
             if sounds:
                 ids = [eid for eid, _, _ in sounds]
             else:  # read the episodes page instead, with yt-dlp
                 ids, page_title = await self.page_episodes(link)
-            ids = ids[:MAX_EPISODES]
+            ids = ids[:max_episodes]
+            names = {eid: episode for eid, _, episode in sounds or []}
             # each episode's description, to download it from (with a square picture)
             looked_up = []
             for track, eid in enumerate(ids, 1):
                 LOG.info("Looking up episode %d of %d (%s)", track, len(ids), eid)
-                looked_up.append(await self._fetch(self.info_command(
-                    "https://www.bbc.co.uk/programmes/" + eid)))
+                try:
+                    looked_up.append(await self._fetch(self.info_command(
+                        "https://www.bbc.co.uk/programmes/" + eid)))
+                except DownloadError as err:
+                    if not keep_going:
+                        raise
+                    LOG.warning("Leaving out episode %s: %s", eid, err)
+                    looked_up.append(None)
+            found = [(e, i) for e, i in zip(ids, looked_up) if i]
+            ids, looked_up = [e for e, _ in found], [i for _, i in found]
+            if not ids:
+                raise DownloadError("None of the episodes could be looked up")
             if sounds:  # BBC Sounds names the show and each episode
                 album = next((show for _, show, _ in sounds if show), "")
-                episodes = [episode for _, _, episode in sounds[:len(ids)]]
+                episodes = [names[eid] for eid in ids]
             else:  # the show is the start the episode titles share (the page's own title is
                 # the channel's, like "CBeebies Radio", the same for many shows)
                 album, episodes = split_titles(
@@ -396,23 +415,35 @@ class Downloader:
             shutil.rmtree(work, ignore_errors=True)
             os.makedirs(work)
             try:
-                infos = []
+                infos, kept = [], []
                 for track, eid in enumerate(ids, 1):
                     LOG.info("Downloading episode %d of %d (%s)", track, len(ids), eid)
                     out = os.path.join(work, "%03d-%s.%%(ext)s" % (track, eid))
                     link = "https://www.bbc.co.uk/programmes/" + eid
                     source = await self._look_up(link, os.path.join(work, ".%03d.json" % track),
                                                  looked_up[track - 1])
-                    info = await self._fetch(self.command(link, eid, out, track, album, source))
-                    os.remove(source)
+                    try:
+                        info = await self._fetch(
+                            self.command(link, eid, out, track, album, source))
+                    except DownloadError as err:
+                        if not keep_going:
+                            raise
+                        LOG.warning("Leaving out episode %d (%s): %s", track, eid, err)
+                        continue
+                    finally:
+                        os.remove(source)
                     name = os.path.basename(info.get("filepath") or "")
                     if not EPISODE_FILE.match(name) or not os.path.exists(
                             os.path.join(work, name)):
                         raise DownloadError("Downloaded, but an episode's file is missing or "
                                             "oddly named (%s)" % (name or "no name"))
                     infos.append(info)
+                    kept.append(episodes[track - 1])
                     LOG.info("Downloaded episode %d of %d: %s", track, len(ids),
                              episodes[track - 1] or eid)
+                if not infos:
+                    raise DownloadError("None of the episodes downloaded")
+                episodes = kept
                 # name the files and folder for the episodes and the show
                 width = max(2, len(str(len(infos))))
                 for track, info in enumerate(infos, 1):
@@ -428,3 +459,34 @@ class Downloader:
                 shutil.rmtree(work, ignore_errors=True)
                 raise
         return album_details(infos, pid, album, episodes)
+
+
+async def _main(argv=None):
+    """Download every episode of a show into the jukebox's music library, with no card: for a
+    show too long for one (the card maker stops an album at MAX_EPISODES)."""
+    import argparse  # pylint: disable=import-outside-toplevel
+    import aiohttp  # pylint: disable=import-outside-toplevel
+    parser = argparse.ArgumentParser(description=_main.__doc__)
+    parser.add_argument("link", help="a BBC Sounds series or brand link, or a programme's "
+                        "episodes page")
+    parser.add_argument("--max", type=int, default=1000, help="most episodes (default 1000)")
+    here = os.path.dirname(os.path.abspath(__file__))
+    parser.add_argument("--media", default=os.path.join(
+        os.environ.get("JUKEBOX_STATE_DIR", "/var/lib/jukebox"), "media"))
+    parser.add_argument("--ytdlp", default=os.path.join(
+        os.path.dirname(here), ".venv-downloads", "bin", "yt-dlp"))
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M")
+    async with aiohttp.ClientSession() as http:
+        loader = Downloader(args.media, args.ytdlp, http=http)
+        details = await loader.download_series(args.link, args.max, keep_going=True)
+        LOG.info("Done: %s, %s, in %s", details["title"], details["subtitle"], args.media)
+        try:  # so Sonos finds them
+            async with http.get("http://127.0.0.1:5005/reindex") as response:
+                LOG.info("Asked Sonos to update its music library (HTTP %d)", response.status)
+        except Exception as err:  # pylint: disable=broad-except
+            LOG.warning("Couldn't ask Sonos to update its music library: %s", err)
+
+
+if __name__ == "__main__":
+    asyncio.run(_main())
