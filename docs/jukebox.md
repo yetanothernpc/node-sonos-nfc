@@ -352,7 +352,8 @@ and plays the copy whenever it's read, long after the programme has gone from BB
   `CBeebies Panto Treasure Island (p0pnv4mx)`, holding `01 Treasure Island Pantomime.m4a` and so
   on),
   tagged with the show as the album. Its card holds `local:<id>/`, lists the episodes as its
-  tracks, and queues them all in order, so next and previous skip between episodes. Downloading
+  tracks, and queues them all in order, so next and previous skip between episodes. An episode
+  that won't download is left out (the card maker's log says which). Downloading
   them takes a while; the card appears when they're all done, even if you close the page.
 - The files are kept in `/var/lib/jukebox/media` until you delete the card.
 - The artwork is square, 720×720 like the screen: the BBC's image server crops its pictures to
@@ -372,7 +373,7 @@ and plays the copy whenever it's read, long after the programme has gone from BB
 - After each download the card maker asks Sonos to update its music library, which can take a
   minute: a card played straight away may show the file name at first.
 - For a show too long for one card, download every episode by hand into the music library,
-  with no card (leaving out any episode that won't download, rather than stopping):
+  with no card:
 
   ```bash
   cd ~/node-sonos-nfc && nohup python3 cards/downloads.py https://www.bbc.co.uk/sounds/series/<id> > ~/download.log 2>&1 &

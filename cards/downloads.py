@@ -364,10 +364,11 @@ class Downloader:
             raise DownloadError("There are no episodes to download on that page")
         return ids, listing.get("title") or ""
 
-    async def download_series(self, text, max_episodes=MAX_EPISODES, keep_going=False):
+    async def download_series(self, text, max_episodes=MAX_EPISODES, keep_going=True):
         """Download a series' or show's episodes (the first max_episodes) as an album, from BBC
-        Sounds' list of them, or else its episodes page. Returns its card details. With
-        keep_going, an episode that won't download is left out rather than stopping it all."""
+        Sounds' list of them, or else its episodes page. Returns its card details. An episode
+        that won't download is left out (logged) rather than stopping it all, unless not
+        keep_going."""
         found = find_series(text)
         if not found:
             raise DownloadError("That doesn't look like a BBC programme's episodes page")

@@ -231,8 +231,9 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
             self.tmp.name, "media", "CBeebies Bedtime Stories (p06vvqwl)"))),
             ["01 Story 1.m4a", "02 Story 2.m4a", "03 Story 4.m4a", "04 Story 6.m4a",
              "05 Story 7.m4a"])
-        with self.assertRaisesRegex(downloads.DownloadError, "not available"):  # card maker stops
-            await loader.download_series("https://www.bbc.co.uk/sounds/series/p06vvqwl")
+        with self.assertRaisesRegex(downloads.DownloadError, "not available"):
+            await loader.download_series("https://www.bbc.co.uk/sounds/series/p06vvqwl",
+                                         keep_going=False)
 
     async def test_reads_the_page_when_bbc_sounds_has_no_list(self):
         for http in (FakeSoundsHttp([]), FakeSoundsHttp(status=500)):
@@ -255,7 +256,7 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
                 return 0, json.dumps({"entries": [{"id": "p0aaaaaa"}]}), ""
             return await fake(cmd)
         loader._run = listing_then_fail  # pylint: disable=protected-access
-        with self.assertRaisesRegex(downloads.DownloadError, "gone"):
+        with self.assertRaisesRegex(downloads.DownloadError, "None of the episodes"):
             await loader.download_series(page)
         media = os.path.join(self.tmp.name, "media")
         self.assertEqual(os.listdir(os.path.join(media, "Story Time (p0pnv4mx)")),
