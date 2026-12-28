@@ -39,6 +39,8 @@ TIMEOUT_S = 30 * 60
 ART_SIZE = "720x720"
 BBC_IMAGE = re.compile(r"^(https://ichef\.bbci\.co\.uk/images/ic/)\d+x\d+(/[^?#]+)$")
 MAX_EPISODES = 40
+# The list of a series' episodes the BBC Sounds website uses
+SOUNDS_LIST = "https://rms.api.bbc.co.uk/v2/programmes/playable"
 LOG = logging.getLogger("jukebox-cards")
 
 
@@ -169,8 +171,9 @@ def album_details(infos, pid, show, episodes):
 
 
 class Downloader:
-    def __init__(self, media_dir, ytdlp, ffmpeg_dir=None, run=None):
+    def __init__(self, media_dir, ytdlp, ffmpeg_dir=None, run=None, http=None):
         self.media_dir = media_dir
+        self.http = http  # aiohttp session, for BBC Sounds' list of a series' episodes
         self.ytdlp = ytdlp
         self.ffmpeg_dir = ffmpeg_dir
         self._run = run or self._run_process
@@ -309,10 +312,52 @@ class Downloader:
         except (ValueError, IndexError) as error:
             raise DownloadError("Downloaded, but couldn't read what it was") from error
 
+    async def sounds_episodes(self, pid):
+        """[(episode id, show, episode)] for a series or show, from the list the BBC Sounds
+        website uses (in the series' own order), or None if it can't be had."""
+        if self.http is None:
+            return None
+        try:
+            async with self.http.get(SOUNDS_LIST, params={
+                    "container": pid, "sort": "sequential", "type": "episode",
+                    "limit": str(MAX_EPISODES)}) as response:
+                if response.status != 200:
+                    raise OSError("HTTP %d" % response.status)
+                data = await response.json(content_type=None)
+            episodes = []
+            for item in data.get("data") or []:
+                eid = str(item.get("id") or "").lower()
+                titles = item.get("titles") or {}
+                if PID.match(eid) and eid not in [e for e, _, _ in episodes]:
+                    episodes.append((eid, " ".join(str(titles.get("primary") or "").split()),
+                                     " ".join(str(titles.get("secondary") or "").split())))
+            return episodes or None
+        except Exception as err:  # pylint: disable=broad-except
+            LOG.warning("Couldn't get BBC Sounds' list of %s (%s): reading its page instead",
+                        pid, err)
+            return None
+
+    async def page_episodes(self, link):
+        """([episode ids], page title) read from a programme's episodes page by yt-dlp."""
+        listing = await self._fetch(self.list_command(link))
+        ids = []
+        for entry in listing.get("entries") or []:
+            entry = entry or {}
+            eid = str(entry.get("id") or "").lower()
+            if not PID.match(eid):  # in a list, yt-dlp may only have the episode's address
+                found = LINK.search(str(entry.get("url") or ""))
+                eid = found.group(1).lower() if found else ""
+            if PID.match(eid) and eid not in ids:
+                ids.append(eid)
+        if not ids:
+            LOG.warning("No episodes in yt-dlp's list of %s: %s", link,
+                        json.dumps(listing.get("entries"))[:500])
+            raise DownloadError("There are no episodes to download on that page")
+        return ids, listing.get("title") or ""
+
     async def download_series(self, text):
-        """Download every episode on a programme's episodes page (the first MAX_EPISODES), in the
-        page's order, as an album. Returns its card details. (yt-dlp gets no episode numbers or
-        dates from the BBC to sort them by.)"""
+        """Download a series' or show's episodes (the first MAX_EPISODES) as an album, from BBC
+        Sounds' list of them, or else its episodes page. Returns its card details."""
         found = find_series(text)
         if not found:
             raise DownloadError("That doesn't look like a BBC programme's episodes page")
@@ -320,32 +365,28 @@ class Downloader:
             raise DownloadError("Downloading isn't set up: run sudo deploy/install.sh")
         link, pid = found
         async with self._turn(pid):
-            listing = await self._fetch(self.list_command(link))
-            ids = []
-            for entry in listing.get("entries") or []:
-                entry = entry or {}
-                eid = str(entry.get("id") or "").lower()
-                if not PID.match(eid):  # in a list, yt-dlp may only have the episode's address
-                    found = LINK.search(str(entry.get("url") or ""))
-                    eid = found.group(1).lower() if found else ""
-                if PID.match(eid) and eid not in ids:
-                    ids.append(eid)
-            if not ids:
-                LOG.warning("No episodes in yt-dlp's list of %s: %s", link,
-                            json.dumps(listing.get("entries"))[:500])
-                raise DownloadError("There are no episodes to download on that page")
+            sounds = await self.sounds_episodes(pid)
+            page_title = ""
+            if sounds:
+                ids = [eid for eid, _, _ in sounds]
+            else:  # read the episodes page instead, with yt-dlp
+                ids, page_title = await self.page_episodes(link)
             ids = ids[:MAX_EPISODES]
-            # the titles first, as the show's name is the album's tag (the page's own title is
-            # the channel's, like "CBeebies Radio", the same for many shows)
+            # each episode's description, to download it from (with a square picture)
             looked_up = []
             for track, eid in enumerate(ids, 1):
                 LOG.info("Looking up episode %d of %d (%s)", track, len(ids), eid)
                 looked_up.append(await self._fetch(self.info_command(
                     "https://www.bbc.co.uk/programmes/" + eid)))
-            titles = [i.get("episode") or i.get("title") or "" for i in looked_up]
-            album, episodes = split_titles(titles)
-            # (with nothing shared, the page's name plus the id, so Sonos keeps albums apart)
-            album = album or "%s %s" % (page_show(listing.get("title")) or "BBC Sounds", pid)
+            if sounds:  # BBC Sounds names the show and each episode
+                album = next((show for _, show, _ in sounds if show), "")
+                episodes = [episode for _, _, episode in sounds[:len(ids)]]
+            else:  # the show is the start the episode titles share (the page's own title is
+                # the channel's, like "CBeebies Radio", the same for many shows)
+                album, episodes = split_titles(
+                    [i.get("episode") or i.get("title") or "" for i in looked_up])
+            # (with nothing to go on, the page's name plus the id, so Sonos keeps albums apart)
+            album = album or "%s %s" % (page_show(page_title) or "BBC Sounds", pid)
             LOG.info("Downloading %d episodes of %s", len(ids), pid)
             # into a hidden folder first (Samba doesn't show it), so a card for an earlier
             # download keeps working until this one is complete

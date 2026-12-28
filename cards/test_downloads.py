@@ -60,6 +60,35 @@ class FakeSeries(FakeYtdlp):
         return await super().__call__(cmd)
 
 
+class FakeSoundsHttp:
+    """Stands in for the BBC Sounds list of a series' episodes."""
+
+    def __init__(self, items=None, status=200):
+        self.items, self.status, self.asked = items, status, []
+
+    def get(self, url, params=None):
+        self.asked.append((url, params))
+        outer = self
+
+        class Response:
+            status = outer.status
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            async def json(self, content_type=None):  # pylint: disable=unused-argument
+                return {"total": len(outer.items or []), "data": outer.items or []}
+        return Response()
+
+
+def sounds_item(eid, episode):
+    return {"id": eid, "titles": {"primary": "CBeebies Bedtime Stories", "secondary": episode},
+            "image_url": "https://ichef.bbci.co.uk/images/ic/{recipe}/p0aaaaaa.jpg"}
+
+
 def downloader(tmp, fake):
     ytdlp = os.path.join(tmp, "yt-dlp")
     with open(ytdlp, "w", encoding="utf-8") as f:
@@ -151,6 +180,39 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
             "https://www.bbc.co.uk/programmes/p0pnv4mx/episodes/player")
         self.assertEqual(details["subtitle"], "1 episode")
         self.assertEqual(fake.commands[-2][-1], "https://www.bbc.co.uk/programmes/p0aaaaaa")
+
+    async def test_an_album_from_the_bbc_sounds_list(self):
+        fake = FakeSeries([])
+        loader = downloader(self.tmp.name, fake)
+        loader.http = FakeSoundsHttp([
+            sounds_item("p0pv075m", "Paapa Essiedu - The Beginner's Guide to Being a Wizard"),
+            sounds_item("p0pvj4g1", "Karen Gillan – There's a Tiger on the Train")])
+        details = await loader.download_series("https://www.bbc.co.uk/sounds/series/p06vvqwl")
+        url, params = loader.http.asked[0]
+        self.assertEqual(url, downloads.SOUNDS_LIST)
+        self.assertEqual(params["container"], "p06vvqwl")
+        self.assertFalse(any("--flat-playlist" in c for c in fake.commands))  # no page reading
+        self.assertEqual(details["title"], "CBeebies Bedtime Stories")
+        self.assertEqual(details["tracks"], [
+            "Paapa Essiedu - The Beginner's Guide to Being a Wizard",
+            "Karen Gillan – There's a Tiger on the Train"])
+        self.assertEqual(sorted(os.listdir(os.path.join(
+            self.tmp.name, "media", "CBeebies Bedtime Stories (p06vvqwl)"))), [
+            "01 Paapa Essiedu - The Beginner's Guide to Being a Wizard.m4a",
+            "02 Karen Gillan There's a Tiger on the Train.m4a"])
+        album = [c for c in fake.commands if "--load-info-json" in c][0]
+        at = album.index("--replace-in-metadata")
+        self.assertEqual(album[at + 3], "CBeebies Bedtime Stories")
+
+    async def test_reads_the_page_when_bbc_sounds_has_no_list(self):
+        for http in (FakeSoundsHttp([]), FakeSoundsHttp(status=500)):
+            fake = FakeSeries(["p0aaaaaa"])
+            loader = downloader(self.tmp.name, fake)
+            loader.http = http
+            details = await loader.download_series(
+                "https://www.bbc.co.uk/programmes/p0pnv4mx/episodes/player")
+            self.assertTrue(any("--flat-playlist" in c for c in fake.commands))
+            self.assertEqual(details["title"], "Story Time")
 
     async def test_a_failed_episode_keeps_the_old_album(self):
         loader = downloader(self.tmp.name, FakeSeries(["p0aaaaaa"]))

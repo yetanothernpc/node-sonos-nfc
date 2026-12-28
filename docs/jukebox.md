@@ -346,8 +346,9 @@ and plays the copy whenever it's read, long after the programme has gone from BB
   a time, in the order you pasted them.
 - A programme's episodes page (`https://www.bbc.co.uk/programmes/<id>/episodes/player`), or a
   BBC Sounds series page (`https://www.bbc.co.uk/sounds/series/<id>`), makes an
-  album: every episode on it (the first 40, at most), in the order the page lists them (the BBC
-  gives no episode numbers to sort by), in a folder named for the show (e.g.
+  album: its episodes (the first 40, at most) from the list the BBC Sounds website uses, in the
+  series' own order (or, if that's not to be had, as the page lists them), in a folder named
+  for the show (e.g.
   `CBeebies Panto Treasure Island (p0pnv4mx)`, holding `01 Treasure Island Pantomime.m4a` and so
   on),
   tagged with the show as the album. Its card holds `local:<id>/`, lists the episodes as its

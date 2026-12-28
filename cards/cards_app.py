@@ -63,7 +63,7 @@ class CardMaker:
         self.writer = None  # a writer.WriterSession, once there's a web session to talk with
         self.downloads = downloads.Downloader(
             os.path.join(state_dir, "media"),
-            settings.get("ytdlp") or YTDLP)
+            settings.get("ytdlp") or YTDLP, http=http)
         self._load_credentials()
 
     def make_writer(self, http):
