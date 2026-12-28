@@ -355,7 +355,8 @@ and plays the copy whenever it's read, long after the programme has gone from BB
 - The files are kept in `/var/lib/jukebox/media` until you delete the card.
 - The artwork is square, 720×720 like the screen: the BBC's image server crops its pictures to
   the middle at any size asked for, so the card maker asks for that size, for the file, the
-  screen and the printed card.
+  screen and the printed card. An album's folder also gets it as `folder.jpg`, the cover Sonos
+  shows for the album itself.
 - The Sonos speakers play the files from a read-only shared folder on the Pi, `Jukebox`, which
   Sonos treats as part of your music library, so it shows each programme's title and artwork.
   Add it once in the Sonos app: Settings → System → Music Library → Add Shared Folder (on a

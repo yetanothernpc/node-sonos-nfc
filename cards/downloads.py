@@ -229,6 +229,10 @@ class Downloader:
                # title, show and artwork in the file, which Sonos's music library reads
                "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg",
                "--print", "after_move:%()j"]
+        if track == 1 and out:  # and keep the first episode's picture as the album's cover,
+            # folder.jpg, which Sonos shows for the album itself
+            cmd += ["--write-thumbnail", "-o", "thumbnail:" + os.path.join(
+                os.path.dirname(out), "folder.%(ext)s")]
         if track:  # an album's episode: its album and place in it, for Sonos's music library
             # (the BBC gives yt-dlp no show name, so the album's name is set as it is, from the
             # episodes page: set from the id, then replaced, as a name can hold a colon)

@@ -118,6 +118,11 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(os.listdir(album)), [
             "01 Episode p0aaaaaa.m4a", "02 Episode p0bbbbbb.m4a", "03 Episode p0cccccc.m4a"])
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "media", ".p0pnv4mx")))
+        downloads_run = [c for c in fake.commands if "--load-info-json" in c]
+        self.assertIn("--write-thumbnail", downloads_run[0])  # the album's cover, folder.jpg
+        self.assertTrue(downloads_run[0][downloads_run[0].index("--write-thumbnail") + 2]
+                        .endswith("/folder.%(ext)s"))
+        self.assertNotIn("--write-thumbnail", downloads_run[1])
         third = fake.commands[-1]
         self.assertIn("3:%(meta_track)s", third)
         self.assertEqual(sum("--skip-download" in c for c in fake.commands), 3)
