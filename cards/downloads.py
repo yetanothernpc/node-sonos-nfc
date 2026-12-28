@@ -33,6 +33,10 @@ PID = re.compile(r"^[a-z0-9]{8,15}$")
 FILE = re.compile(r"^[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")
 EPISODE_FILE = re.compile(r"^\d{3}-[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")  # while downloading
 TIMEOUT_S = 30 * 60
+# The BBC's image server makes a picture any size, cropped to the middle: ask for one the size of
+# the jukebox's square screen (the HyperPixel 4.0 Square, 720x720)
+ART_SIZE = "720x720"
+BBC_IMAGE = re.compile(r"^(https://ichef\.bbci\.co\.uk/images/ic/)\d+x\d+(/[^?#]+)$")
 MAX_EPISODES = 40
 LOG = logging.getLogger("jukebox-cards")
 
@@ -85,6 +89,17 @@ def card_details(info, file_name):
         "art_url": info.get("thumbnail"),
         "album_uri": None,
     }
+
+
+def square_art(info):
+    """The programme's description with its picture swapped for a square one the size of the
+    jukebox's screen, where the BBC can make one."""
+    for url in [info.get("thumbnail")] + [t.get("url") for t in info.get("thumbnails") or []]:
+        found = BBC_IMAGE.match(url or "")
+        if found:
+            square = found.group(1) + ART_SIZE + found.group(2)
+            return {**info, "thumbnail": square, "thumbnails": [{"id": "0", "url": square}]}
+    return info
 
 
 def show_and_episode(info):
@@ -206,7 +221,7 @@ class Downloader:
         finally:
             self._lock.release()
 
-    def command(self, link, pid, out=None, track=None, album=None):
+    def command(self, link, pid, out=None, track=None, album=None, source=None):
         cmd = [self.ytdlp, "--no-playlist", "--quiet", "--no-warnings", "--no-progress",
                "--no-simulate", "--no-part", "--no-mtime", "--restrict-filenames",
                "-f", "ba[ext=m4a]/ba",
@@ -223,6 +238,8 @@ class Downloader:
                     "--parse-metadata", "%d:%%(meta_track)s" % track]
         if self.ffmpeg_dir:
             cmd += ["--ffmpeg-location", self.ffmpeg_dir]
+        if source:  # from the description looked up first, with its picture made square
+            return cmd + ["--load-info-json", source]
         return cmd + [link]
 
     def info_command(self, link):
@@ -254,12 +271,24 @@ class Downloader:
             raise DownloadError("Downloading isn't set up: run sudo deploy/install.sh")
         link, pid = found
         async with self._turn(pid):
-            info = await self._fetch(self.command(link, pid))
+            source = await self._look_up(link, os.path.join(self.media_dir, ".%s.json" % pid))
+            try:
+                info = await self._fetch(self.command(link, pid, source=source))
+            finally:
+                os.remove(source)
         file_name = os.path.basename(info.get("filepath") or "")
         if not self.path(file_name) or not os.path.exists(self.path(file_name)):
             raise DownloadError("Downloaded, but the file is missing or oddly named (%s)"
                                 % (file_name or "no name"))
         return card_details(info, file_name)
+
+    async def _look_up(self, link, path, info=None):
+        """The programme's description (looked up, unless given), with a square picture, saved
+        for yt-dlp to download from. Returns where it's saved."""
+        info = square_art(info or await self._fetch(self.info_command(link)))
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(info, f)
+        return path
 
     async def _fetch(self, cmd):
         """Run yt-dlp; what it printed last, as JSON."""
@@ -303,12 +332,12 @@ class Downloader:
             ids = ids[:MAX_EPISODES]
             # the titles first, as the show's name is the album's tag (the page's own title is
             # the channel's, like "CBeebies Radio", the same for many shows)
-            titles = []
+            looked_up = []
             for track, eid in enumerate(ids, 1):
                 LOG.info("Looking up episode %d of %d (%s)", track, len(ids), eid)
-                info = await self._fetch(self.info_command(
-                    "https://www.bbc.co.uk/programmes/" + eid))
-                titles.append(info.get("episode") or info.get("title") or "")
+                looked_up.append(await self._fetch(self.info_command(
+                    "https://www.bbc.co.uk/programmes/" + eid)))
+            titles = [i.get("episode") or i.get("title") or "" for i in looked_up]
             album, episodes = split_titles(titles)
             # (with nothing shared, the page's name plus the id, so Sonos keeps albums apart)
             album = album or "%s %s" % (page_show(listing.get("title")) or "BBC Sounds", pid)
@@ -323,8 +352,11 @@ class Downloader:
                 for track, eid in enumerate(ids, 1):
                     LOG.info("Downloading episode %d of %d (%s)", track, len(ids), eid)
                     out = os.path.join(work, "%03d-%s.%%(ext)s" % (track, eid))
-                    info = await self._fetch(self.command(
-                        "https://www.bbc.co.uk/programmes/" + eid, eid, out, track, album))
+                    link = "https://www.bbc.co.uk/programmes/" + eid
+                    source = await self._look_up(link, os.path.join(work, ".%03d.json" % track),
+                                                 looked_up[track - 1])
+                    info = await self._fetch(self.command(link, eid, out, track, album, source))
+                    os.remove(source)
                     name = os.path.basename(info.get("filepath") or "")
                     if not EPISODE_FILE.match(name) or not os.path.exists(
                             os.path.join(work, name)):

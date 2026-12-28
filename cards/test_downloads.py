@@ -32,10 +32,14 @@ class FakeYtdlp:
         self.commands.append(cmd)
         if self.code:
             return self.code, "", self.err
+        if "--skip-download" in cmd:  # looking it up
+            return 0, json.dumps({**self.info, "webpage_url": cmd[-1]}) + "\n", ""
+        with open(cmd[cmd.index("--load-info-json") + 1], encoding="utf-8") as f:
+            self.loaded = json.load(f)
         path = cmd[cmd.index("-o") + 1].replace("%(ext)s", self.ext)
         with open(path, "wb") as f:
             f.write(b"audio")
-        return 0, json.dumps({**self.info, "filepath": path}) + "\n", ""
+        return 0, json.dumps({**self.loaded, "filepath": path}) + "\n", ""
 
 
 class FakeSeries(FakeYtdlp):
@@ -50,11 +54,9 @@ class FakeSeries(FakeYtdlp):
             self.commands.append(cmd)
             return 0, json.dumps({"title": "Story Time - Available now",
                                   "entries": [{"id": i} for i in self.ids]}) + "\n", ""
-        eid = cmd[-1].rsplit("/", 1)[1]
-        self.info = {"title": "Story Time, Episode " + eid, "thumbnail": None}
         if "--skip-download" in cmd:
-            self.commands.append(cmd)
-            return 0, json.dumps(self.info) + "\n", ""
+            eid = cmd[-1].rsplit("/", 1)[1]
+            self.info = {"title": "Story Time, Episode " + eid, "thumbnail": None}
         return await super().__call__(cmd)
 
 
@@ -87,9 +89,12 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(details["title"], "Story Time")
         self.assertEqual(details["subtitle"], "The Owl Who Was Afraid")
         self.assertEqual(details["tracks"], ["An owl learns to love the dark. (25 minutes)"])
-        self.assertIn("--embed-thumbnail", fake.commands[0])
-        cmd = fake.commands[0]
-        self.assertEqual(cmd[-1], "https://www.bbc.co.uk/programmes/m0012abc")
+        look_up, cmd = fake.commands
+        self.assertIn("--skip-download", look_up)
+        self.assertEqual(look_up[-1], "https://www.bbc.co.uk/programmes/m0012abc")
+        self.assertIn("--embed-thumbnail", cmd)
+        self.assertEqual(cmd[-2], "--load-info-json")
+        self.assertFalse(os.path.exists(cmd[-1]))  # tidied away
         self.assertIn("ba[ext=m4a]/ba", cmd)
         self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "media", "m0012abc.m4a")))
 
@@ -135,7 +140,7 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         details = await loader.download_series(
             "https://www.bbc.co.uk/programmes/p0pnv4mx/episodes/player")
         self.assertEqual(details["subtitle"], "1 episode")
-        self.assertEqual(fake.commands[-1][-1], "https://www.bbc.co.uk/programmes/p0aaaaaa")
+        self.assertEqual(fake.commands[-2][-1], "https://www.bbc.co.uk/programmes/p0aaaaaa")
 
     async def test_a_failed_episode_keeps_the_old_album(self):
         loader = downloader(self.tmp.name, FakeSeries(["p0aaaaaa"]))
@@ -161,7 +166,8 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         fake = FakeYtdlp()
 
         async def slow(cmd):
-            order.append(cmd[-1])
+            if "--skip-download" in cmd:  # each download starts by looking it up
+                order.append(cmd[-1])
             if len(order) == 1:
                 await gate.wait()
             return await fake(cmd)
@@ -205,6 +211,16 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         await loader.download_series("https://www.bbc.co.uk/programmes/p0pnv4mx/episodes")
         self.assertEqual(sorted(os.listdir(media)),
                          ["Another (p0zzzzzz)", "Story Time (p0pnv4mx)"])
+
+    async def test_asks_the_bbc_for_square_art_the_size_of_the_screen(self):
+        wide = "https://ichef.bbci.co.uk/images/ic/1200x675/p0ppzx0n.jpg"
+        fake = FakeYtdlp(info={**INFO, "thumbnail": wide, "thumbnails": [{"url": wide}]})
+        details = await downloader(self.tmp.name, fake).download(LINK)
+        square = "https://ichef.bbci.co.uk/images/ic/720x720/p0ppzx0n.jpg"
+        self.assertEqual(fake.loaded["thumbnails"], [{"id": "0", "url": square}])
+        self.assertEqual(details["art_url"], square)
+        other = {"thumbnail": "https://example.com/a.jpg"}
+        self.assertEqual(downloads.square_art(other), other)
 
     async def test_title_without_the_show_name(self):
         details = downloads.card_details({"title": "Desert Island Discs - Jane", "series":
