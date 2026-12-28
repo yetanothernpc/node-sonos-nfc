@@ -85,7 +85,7 @@ class FakeSoundsHttp:
 
 
 def sounds_item(eid, episode):
-    return {"id": eid, "titles": {"primary": "CBeebies Bedtime Stories", "secondary": episode},
+    return {"id": "v" + eid[1:], "urn": "urn:bbc:radio:episode:" + eid, "titles": {"primary": "CBeebies Bedtime Stories", "secondary": episode},
             "image_url": "https://ichef.bbci.co.uk/images/ic/{recipe}/p0aaaaaa.jpg"}
 
 
@@ -192,6 +192,9 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(url, downloads.SOUNDS_LIST)
         self.assertEqual(params["container"], "p06vvqwl")
         self.assertFalse(any("--flat-playlist" in c for c in fake.commands))  # no page reading
+        self.assertEqual([c[-1] for c in fake.commands if "--skip-download" in c], [
+            "https://www.bbc.co.uk/programmes/p0pv075m",  # the episodes' ids, from their urns
+            "https://www.bbc.co.uk/programmes/p0pvj4g1"])
         self.assertEqual(details["title"], "CBeebies Bedtime Stories")
         self.assertEqual(details["tracks"], [
             "Paapa Essiedu - The Beginner's Guide to Being a Wizard",

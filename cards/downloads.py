@@ -326,7 +326,9 @@ class Downloader:
                 data = await response.json(content_type=None)
             episodes = []
             for item in data.get("data") or []:
-                eid = str(item.get("id") or "").lower()
+                # the episode's own id is in its urn ("urn:bbc:radio:episode:p0pnztq8"); its id
+                # is the audio version's, which yt-dlp can't download from
+                eid = str(item.get("urn") or "").rsplit(":", 1)[-1].lower()
                 titles = item.get("titles") or {}
                 if PID.match(eid) and eid not in [e for e, _, _ in episodes]:
                     episodes.append((eid, " ".join(str(titles.get("primary") or "").split()),
