@@ -205,6 +205,13 @@
         color: var(--muted);
         font-size: 14px;
       }
+      #kinds + .hint {
+        margin-top: 12px;
+      }
+      .hint ul {
+        margin: 4px 0 0;
+        padding-left: 20px;
+      }
       .edit {
         margin-top: 8px;
         display: flex;
@@ -409,7 +416,7 @@
         <form id="search-form" class="row">
           <input
             id="q"
-            placeholder="Search, or paste a Spotify link"
+            placeholder="Search Spotify, or paste a link"
             autocomplete="off"
             enterkeyhint="search"
           />
@@ -422,13 +429,17 @@
           <button type="button" data-kind="episode">Episodes</button>
           <button type="button" data-kind="playlist">Playlists</button>
         </div>
-        <p class="hint">
-          In Spotify, use Share → Copy link on an album, song, podcast episode
-          or playlist, then paste it here. Or paste a BBC Sounds programme's
-          link to download it onto the jukebox, or a programme's episodes page
-          (bbc.co.uk/programmes/…/episodes) or BBC Sounds series page to
-          download them all as an album.
-        </p>
+        <div class="hint">
+          Search Spotify, or paste a link (Share → Copy link):
+          <ul>
+            <li>Spotify: an album, song, podcast episode or playlist</li>
+            <li>BBC Sounds: an episode, to download it onto the jukebox</li>
+            <li>
+              BBC Sounds: a series or show, to download its episodes (up to 100)
+              as an album
+            </li>
+          </ul>
+        </div>
         <div id="results" class="list"></div>
         <button id="more" class="small" hidden>Show more</button>
       </section>
