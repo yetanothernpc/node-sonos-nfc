@@ -27,8 +27,9 @@ import unicodedata
 
 LINK = re.compile(r"https?://(?:www\.)?bbc\.co\.uk/(?:sounds/play|programmes)/([a-z0-9]{8,15})\b",
                   re.IGNORECASE)
-SERIES = re.compile(r"https?://(?:www\.)?bbc\.co\.uk/programmes/([a-z0-9]{8,15})/episodes\b",
-                    re.IGNORECASE)
+# A programme's episodes page, or a BBC Sounds series or brand page, which has the same id
+SERIES = re.compile(r"https?://(?:www\.)?bbc\.co\.uk/(?:programmes/([a-z0-9]{8,15})/episodes\b"
+                    r"|sounds/(?:series|brand)/([a-z0-9]{8,15})\b)", re.IGNORECASE)
 PID = re.compile(r"^[a-z0-9]{8,15}$")
 FILE = re.compile(r"^[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")
 EPISODE_FILE = re.compile(r"^\d{3}-[a-z0-9]{8,15}\.(?:m4a|mp3|mp4|aac)$")  # while downloading
@@ -50,7 +51,7 @@ def find_series(text):
     found = SERIES.search(text or "")
     if not found:
         return None
-    pid = found.group(1).lower()
+    pid = (found.group(1) or found.group(2)).lower()
     return "https://www.bbc.co.uk/programmes/%s/episodes/player" % pid, pid
 
 

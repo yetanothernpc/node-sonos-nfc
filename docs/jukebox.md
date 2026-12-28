@@ -344,7 +344,8 @@ and plays the copy whenever it's read, long after the programme has gone from BB
 
 - It takes a minute or two. Paste more links while it runs: they queue up and download one at
   a time, in the order you pasted them.
-- A programme's episodes page (`https://www.bbc.co.uk/programmes/<id>/episodes/player`) makes an
+- A programme's episodes page (`https://www.bbc.co.uk/programmes/<id>/episodes/player`), or a
+  BBC Sounds series page (`https://www.bbc.co.uk/sounds/series/<id>`), makes an
   album: every episode on it (the first 40, at most), in the order the page lists them (the BBC
   gives no episode numbers to sort by), in a folder named for the show (e.g.
   `CBeebies Panto Treasure Island (p0pnv4mx)`, holding `01 Treasure Island Pantomime.m4a` and so

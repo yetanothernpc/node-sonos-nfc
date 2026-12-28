@@ -103,6 +103,11 @@ class DownloaderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(downloads.find_series(page + "?page=2"), (page, "p0pnv4mx"))
         self.assertIsNone(downloads.find_link(page))  # not one programme
         self.assertIsNone(downloads.find_series(LINK))
+        for sounds in ("https://www.bbc.co.uk/sounds/series/p06vvqwl",
+                       "https://www.bbc.co.uk/sounds/brand/P06VVQWL?partner=x"):
+            self.assertEqual(downloads.find_series(sounds), (
+                "https://www.bbc.co.uk/programmes/p06vvqwl/episodes/player", "p06vvqwl"))
+            self.assertIsNone(downloads.find_link(sounds))
 
     async def test_downloads_an_album_in_the_pages_order(self):
         fake = FakeSeries(["p0aaaaaa", "p0bbbbbb", "p0cccccc", "p0bbbbbb"])
