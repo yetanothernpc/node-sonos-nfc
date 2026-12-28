@@ -346,7 +346,7 @@ and plays the copy whenever it's read, long after the programme has gone from BB
   a time, in the order you pasted them.
 - A programme's episodes page (`https://www.bbc.co.uk/programmes/<id>/episodes/player`), or a
   BBC Sounds series page (`https://www.bbc.co.uk/sounds/series/<id>`), makes an
-  album: its episodes (the first 40, at most) from the list the BBC Sounds website uses, in the
+  album: its episodes (the first 100, at most) from the list the BBC Sounds website uses, in the
   series' own order (or, if that's not to be had, as the page lists them), in a folder named
   for the show (e.g.
   `CBeebies Panto Treasure Island (p0pnv4mx)`, holding `01 Treasure Island Pantomime.m4a` and so
@@ -379,7 +379,7 @@ and plays the copy whenever it's read, long after the programme has gone from BB
   ```
 
   `tail -f ~/download.log` follows it; `--max N` stops at N episodes. Pasting the same show
-  into the card maker afterwards would replace it with the first 40.
+  into the card maker afterwards would replace it with the first 100.
 
 - BBC Sounds is UK-only, and changes now and then: the nightly update keeps yt-dlp up to date.
 - The BBC's terms only allow downloads in their own app, so this is for your own listening at

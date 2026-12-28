@@ -38,7 +38,7 @@ TIMEOUT_S = 30 * 60
 # the jukebox's square screen (the HyperPixel 4.0 Square, 720x720)
 ART_SIZE = "720x720"
 BBC_IMAGE = re.compile(r"^(https://ichef\.bbci\.co\.uk/images/ic/)\d+x\d+(/[^?#]+)$")
-MAX_EPISODES = 40
+MAX_EPISODES = 100
 # The list of a series' episodes the BBC Sounds website uses
 SOUNDS_LIST = "https://rms.api.bbc.co.uk/v2/programmes/playable"
 LOG = logging.getLogger("jukebox-cards")
